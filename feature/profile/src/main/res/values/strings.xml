@@ -1,0 +1,15 @@
+<resources>
+    <string name="profile_title">Your YT</string>
+    <string name="profile_local">No account required</string>
+    <string name="profile_theme">Appearance</string>
+    <string name="profile_system">Use system setting</string>
+    <string name="profile_light">Light</string>
+    <string name="profile_dark">Dark</string>
+    <string name="profile_diag">Diagnostics</string>
+    <string name="profile_future">History, playlists and subscriptions are not connected in this build.</string>
+    <string name="profile_diag_title">Diagnostics</string>
+    <string name="profile_diag_empty">No recorded errors in this session. Other systems have not been tested.</string>
+    <string name="profile_clear">Clear records</string>
+    <string name="profile_back">Back</string>
+    <string name="profile_settings_error">Could not save appearance. See diagnostics.</string>
+</resources>

@@ -1,0 +1,15 @@
+<resources>
+    <string name="profile_title">YT ของคุณ</string>
+    <string name="profile_local">ไม่ต้องเข้าสู่ระบบ</string>
+    <string name="profile_theme">รูปแบบการแสดงผล</string>
+    <string name="profile_system">ตามระบบ</string>
+    <string name="profile_light">สว่าง</string>
+    <string name="profile_dark">มืด</string>
+    <string name="profile_diag">การวินิจฉัยระบบ</string>
+    <string name="profile_future">ยังไม่ได้เชื่อมประวัติ เพลย์ลิสต์ และการติดตามในรุ่นนี้</string>
+    <string name="profile_diag_title">การวินิจฉัยระบบ</string>
+    <string name="profile_diag_empty">ยังไม่มีข้อผิดพลาดที่บันทึกในรอบนี้ ไม่ได้หมายความว่าระบบอื่นผ่านการทดสอบ</string>
+    <string name="profile_clear">ล้างบันทึก</string>
+    <string name="profile_back">ย้อนกลับ</string>
+    <string name="profile_settings_error">บันทึกรูปแบบการแสดงผลไม่สำเร็จ ดูรายละเอียดในการวินิจฉัย</string>
+</resources>

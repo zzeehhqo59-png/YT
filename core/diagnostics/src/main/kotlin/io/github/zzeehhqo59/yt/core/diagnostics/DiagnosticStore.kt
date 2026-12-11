@@ -1,0 +1,40 @@
+package io.github.zzeehhqo59.yt.core.diagnostics
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.UUID
+
+enum class ErrorCode(val id: String) {
+    SETTINGS_READ("YT-APP-001"),
+    SETTINGS_WRITE("YT-APP-002"),
+    NETWORK("YT-NET-001"),
+    EXTRACTION("YT-EXT-001"),
+    PLAYBACK("YT-PLY-001"),
+    DATABASE("YT-DB-001")
+}
+
+// Only allow predefined operations. Never log request URLs, tokens or user content.
+enum class Operation { READ_THEME, WRITE_THEME, SEARCH, VIDEO_DETAILS, PLAY, LOAD_HISTORY }
+
+data class DiagnosticEvent(
+    val code: ErrorCode,
+    val operation: Operation,
+    val traceId: String,
+    val timestampMillis: Long
+)
+
+class DiagnosticStore(private val capacity: Int = 100) {
+    init { require(capacity > 0) }
+
+    private val mutableEvents = MutableStateFlow<List<DiagnosticEvent>>(emptyList())
+    val events: StateFlow<List<DiagnosticEvent>> = mutableEvents.asStateFlow()
+
+    fun report(code: ErrorCode, operation: Operation) {
+        val event = DiagnosticEvent(code, operation, UUID.randomUUID().toString(), System.currentTimeMillis())
+        mutableEvents.update { (listOf(event) + it).take(capacity) }
+    }
+
+    fun clear() { mutableEvents.value = emptyList() }
+}

@@ -1,0 +1,4 @@
+<resources>
+    <string name="shorts_title">Shorts</string>
+    <string name="shorts_status">The Shorts sequence and playback engine are not connected yet.</string>
+</resources>
