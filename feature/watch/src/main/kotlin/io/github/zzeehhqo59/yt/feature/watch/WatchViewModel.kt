@@ -1,0 +1,160 @@
+package io.github.zzeehhqo59.yt.feature.watch
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
+import io.github.zzeehhqo59.yt.core.diagnostics.ErrorCode
+import io.github.zzeehhqo59.yt.core.diagnostics.Operation
+import io.github.zzeehhqo59.yt.core.model.PlaybackOption
+import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
+import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
+import io.github.zzeehhqo59.yt.engine.extractor_api.PlaybackExtractor
+import io.github.zzeehhqo59.yt.engine.playback.PlaybackController
+import io.github.zzeehhqo59.yt.engine.playback.QualitySelector
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
+                     private val diagnostics: DiagnosticStore) : ViewModel() {
+    private val controller = PlaybackController(context)
+    val player: Player get() = controller.player
+    private val mutable = MutableStateFlow(WatchState())
+    val state = mutable.asStateFlow()
+    private var videoId: String? = null
+    private var options = emptyList<PlaybackOption>()
+    private var load: Job? = null
+    private var foreground = false
+    private var pendingPlay = true
+    private var resumePosition = 0L
+    private var refreshed = false
+    private var released = false
+
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY && mutable.value.phase == WatchPhase.PREPARING)
+                mutable.update { it.copy(phase = WatchPhase.READY) }
+        }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            mutable.update { it.copy(playing = isPlaying) }
+        }
+        override fun onPlayerError(error: PlaybackException) {
+            if (released || mutable.value.phase == WatchPhase.RESOLVING) return
+            resumePosition = controller.position
+            val status = PlaybackController.httpStatus(error)
+            if (!refreshed && status in setOf(403, 410) && foreground) {
+                refreshed = true
+                diagnostics.report(ErrorCode.STREAM_REFRESH, Operation.REFRESH_STREAM)
+                resolve(resumePosition, play = player.playWhenReady, refresh = true)
+            } else if (status == 429) {
+                fail(WatchFailure.LIMITED, ErrorCode.RATE_LIMITED, Operation.PLAY)
+            } else {
+                fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
+            }
+        }
+    }
+
+    init { player.addListener(listener) }
+
+    fun open(id: String) {
+        if (videoId == id) return
+        videoId = id
+        refreshed = false
+        resolve(0, play = true, refresh = false)
+    }
+
+    fun setForeground(active: Boolean, changingConfiguration: Boolean = false) {
+        foreground = active
+        if (!active) {
+            val resolving = mutable.value.phase == WatchPhase.RESOLVING
+            pendingPlay = changingConfiguration && (if (resolving) pendingPlay else player.playWhenReady)
+            controller.pause()
+        } else if (pendingPlay && mutable.value.phase in setOf(WatchPhase.PREPARING, WatchPhase.READY)) {
+            player.play()
+        }
+    }
+
+    fun retry() {
+        if (mutable.value.phase == WatchPhase.RESOLVING) return
+        refreshed = false
+        resolve(resumePosition, play = true, refresh = true)
+    }
+
+    fun selectQuality(id: String) {
+        val option = options.firstOrNull { it.id == id } ?: return
+        if (mutable.value.phase == WatchPhase.RESOLVING || (mutable.value.selectedId == id && mutable.value.error == null)) return
+        val position = if (controller.seekable) controller.position else resumePosition
+        val play = player.playWhenReady || mutable.value.phase == WatchPhase.FAILED
+        refreshed = false
+        prepare(option, position, play)
+    }
+
+    fun selectSpeed(speed: Float) {
+        if (speed !in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) return
+        mutable.update { it.copy(speed = speed) }
+        controller.setSpeed(speed)
+    }
+
+    private fun resolve(position: Long, play: Boolean, refresh: Boolean) {
+        val id = videoId ?: return
+        val previous = options.firstOrNull { it.id == mutable.value.selectedId }
+        val operation = if (refresh) Operation.REFRESH_STREAM else Operation.RESOLVE_STREAM
+        load?.cancel()
+        pendingPlay = play
+        resumePosition = position
+        mutable.update { it.copy(phase = WatchPhase.RESOLVING, error = null, playing = false) }
+        controller.stop()
+        load = viewModelScope.launch {
+            try {
+                val plan = extractor.playback(id)
+                options = plan.options
+                mutable.update { it.copy(video = plan.video,
+                    choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) }) }
+                val chosen = QualitySelector.choose(options, previous?.id, previous?.height)
+                if (chosen == null) {
+                    fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)
+                } else prepare(chosen, position, pendingPlay)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                val kind = (failure as? ExtractionFailure)?.kind
+                when (kind) {
+                    FailureKind.NETWORK -> fail(WatchFailure.NETWORK, ErrorCode.NETWORK, operation)
+                    FailureKind.RATE_LIMITED -> fail(WatchFailure.LIMITED, ErrorCode.RATE_LIMITED, operation)
+                    else -> fail(WatchFailure.EXTRACTOR, ErrorCode.EXTRACTION, operation)
+                }
+            }
+        }
+    }
+
+    private fun prepare(option: PlaybackOption, position: Long, play: Boolean) {
+        pendingPlay = play
+        resumePosition = position
+        mutable.update { it.copy(phase = WatchPhase.PREPARING, selectedId = option.id, error = null, playing = false) }
+        try {
+            controller.prepare(option, position, foreground && play, mutable.value.speed)
+        } catch (failure: Exception) {
+            fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
+        }
+    }
+
+    private fun fail(kind: WatchFailure, code: ErrorCode, operation: Operation) {
+        val event = diagnostics.report(code, operation)
+        controller.pause()
+        mutable.update { it.copy(phase = WatchPhase.FAILED, playing = false, error = WatchError(kind, code.id, event.traceId)) }
+    }
+
+    override fun onCleared() {
+        released = true
+        load?.cancel()
+        player.removeListener(listener)
+        controller.release()
+        super.onCleared()
+    }
+}

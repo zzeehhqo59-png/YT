@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -15,21 +14,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
 
 @Composable
 fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Unit,
-                 loadMore: () -> Unit, retry: () -> Unit) {
+                 loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit) {
     val focus = LocalFocusManager.current
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = state.items.firstOrNull { it.id == selectedId }
-    if (selected != null) {
-        AlertDialog(
-            onDismissRequest = { selectedId = null },
-            title = { Text(selected.title) },
-            text = { Text(selected.channelName + "\n" + stringResource(R.string.search_playback_pending)) },
-            confirmButton = { TextButton(onClick = { selectedId = null }) { Text(stringResource(R.string.search_close)) } }
-        )
-    }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -53,7 +43,7 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                 } else if (state.items.isEmpty() && state.error == null) item {
                     Text(stringResource(R.string.search_empty), Modifier.padding(20.dp))
                 }
-                items(state.items, key = { it.id }) { video -> VideoResultCard(video) { selectedId = video.id } }
+                items(state.items, key = { it.id }) { video -> VideoResultCard(video) { focus.clearFocus(); onVideoOpen(video) } }
                 state.error?.let { error ->
                     item {
                         val message = when (error.kind) {

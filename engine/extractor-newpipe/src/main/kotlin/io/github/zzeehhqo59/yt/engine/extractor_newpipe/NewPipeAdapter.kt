@@ -18,8 +18,10 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import io.github.zzeehhqo59.yt.engine.extractor_api.VideoExtractor
 import java.io.IOException
+import ${pkg}.core.model.PlaybackPlan
+import ${pkg}.engine.extractor_api.PlaybackExtractor
 
-class NewPipeAdapter(override val providerVersion: String) : VideoExtractor {
+class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor {
     private val pages = PageRegistry()
     private val mutex = Mutex()
     private val service by lazy {
@@ -51,6 +53,11 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor {
 
     override suspend fun videoSummary(videoId: String): VideoSummary = runProvider {
         mapper.summary(StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url))
+    }
+
+    override suspend fun playback(videoId: String): PlaybackPlan = runProvider {
+        val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
+        StreamMapper.plan(info, mapper.summary(info))
     }
 
     private fun listPage(scope: String, extractor: ListExtractor<InfoItem>, continuation: String?): VideoPage {

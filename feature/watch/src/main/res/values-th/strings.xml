@@ -1,0 +1,18 @@
+<resources>
+    <string name="watch_back">ย้อนกลับ</string>
+    <string name="watch_full">เต็มหน้าจอ</string>
+    <string name="watch_exit_full">ออกจากเต็มหน้าจอ</string>
+    <string name="watch_resolving">กำลังเตรียมวิดีโอ…</string>
+    <string name="watch_network">เชื่อมต่อไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต</string>
+    <string name="watch_limited">ผู้ให้บริการจำกัดคำขอ กรุณาลองใหม่ภายหลัง</string>
+    <string name="watch_extract">ไม่สามารถดึงข้อมูลสตรีมวิดีโอได้</string>
+    <string name="watch_no_stream">ไม่พบสตรีมภาพและเสียงที่รองรับ</string>
+    <string name="watch_play_error">เล่นวิดีโอไม่สำเร็จ ลองใหม่หรือเลือกความละเอียดอื่น</string>
+    <string name="watch_retry">ลองใหม่</string>
+    <string name="watch_views">การดู %1$s ครั้ง</string>
+    <string name="watch_auto_hls">อัตโนมัติ (HLS)</string>
+    <string name="watch_auto_dash">อัตโนมัติ (DASH)</string>
+    <string name="watch_auto">อัตโนมัติ</string>
+    <string name="watch_quality">ความละเอียด</string>
+    <string name="watch_speed">ความเร็ว</string>
+</resources>

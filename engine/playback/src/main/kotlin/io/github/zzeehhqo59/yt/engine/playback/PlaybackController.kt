@@ -1,0 +1,41 @@
+package io.github.zzeehhqo59.yt.engine.playback
+
+import android.content.Context
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import io.github.zzeehhqo59.yt.core.model.PlaybackOption
+
+/** Main-thread owner of one player. A view never owns a decoder or stream URL. */
+@androidx.annotation.OptIn(UnstableApi::class)
+class PlaybackController(context: Context) {
+    private val sources = MediaSourceFactory(context)
+    private val exo = ExoPlayer.Builder(context.applicationContext).build().apply {
+        setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        setHandleAudioBecomingNoisy(true)
+    }
+    val player: Player get() = exo
+    val position: Long get() = exo.currentPosition.coerceAtLeast(0)
+    val seekable: Boolean get() = exo.isCurrentMediaItemSeekable
+
+    fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float) {
+        exo.setMediaSource(sources.create(option), if (positionMs > 0) positionMs else C.TIME_UNSET)
+        exo.setPlaybackSpeed(speed)
+        exo.playWhenReady = play
+        exo.prepare()
+    }
+
+    fun pause() { exo.pause() }
+    fun stop() { exo.stop(); exo.clearMediaItems() }
+    fun setSpeed(speed: Float) { exo.setPlaybackSpeed(speed) }
+    fun release() { exo.release() }
+
+    companion object {
+        fun httpStatus(error: Throwable): Int? = generateSequence(error) { it.cause }.take(12)
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+    }
+}
