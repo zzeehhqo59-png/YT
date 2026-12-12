@@ -19,13 +19,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val library = AppGraph.library(applicationContext)
         setContent {
             val vm = viewModel<SettingsViewModel> {
                 val diagnostics = AppGraph.diagnostics
                 SettingsViewModel(ThemePreferences(applicationContext, diagnostics), diagnostics)
             }
             val search = viewModel<SearchViewModel> {
-                SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics)
+                SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics, library::recordSearch)
             }
             val home = viewModel<HomeViewModel> { HomeViewModel(AppGraph.extractor, vm.diagnostics) }
             val state by vm.state.collectAsStateWithLifecycle()
@@ -36,7 +37,7 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.DARK -> true
             }
             YtTheme(dark) {
-                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home,
+                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, library,
                     { video -> startActivity(WatchActivity.intent(this@MainActivity, video.id)) },
                     { url -> startActivity(ChannelActivity.intent(this@MainActivity, url)) })
             }

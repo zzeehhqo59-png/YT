@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.zzeehhqo59.yt"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
         buildConfigField("String", "EXTRACTOR_VERSION", "\"${libs.versions.newpipe.get()}\"")
     }
     buildTypes {
@@ -34,6 +34,7 @@ kotlin { jvmToolchain(17) }
 dependencies {
     coreLibraryDesugaring(libs.desugar.nio)
     implementation(project(":core:model"))
+    implementation(project(":core:database"))
     implementation(project(":engine:extractor-api"))
     implementation(project(":engine:extractor-newpipe"))
     implementation(project(":feature:search"))

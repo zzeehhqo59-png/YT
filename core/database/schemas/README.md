@@ -1,0 +1,1 @@
+Room schema JSON is generated here by CI (see the schema artifact). Before any schema change, retain the generated v1 JSON in this directory and add an explicit tested migration. Do not use destructive fallback.

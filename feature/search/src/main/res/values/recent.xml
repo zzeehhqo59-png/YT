@@ -1,0 +1,5 @@
+<resources>
+    <string name="recent_searches">Recent searches</string>
+    <string name="recent_clear">Clear</string>
+    <string name="recent_remove">Remove</string>
+</resources>

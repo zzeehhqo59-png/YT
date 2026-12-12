@@ -19,7 +19,8 @@ import io.github.zzeehhqo59.yt.designsystem.VideoCard
 
 @Composable
 fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Unit,
-                 loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
+                 loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
+                 recent: List<String> = emptyList(), removeRecent: (String) -> Unit = {}, clearRecent: () -> Unit = {}) {
     val focus = LocalFocusManager.current
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -39,9 +40,25 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
         } else {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)) {
-                if (state.submitted.isEmpty()) item {
+                if (state.input.isBlank() && recent.isNotEmpty()) {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.recent_searches), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = clearRecent) { Text(stringResource(R.string.recent_clear)) }
+                        }
+                    }
+                    items(recent, key = { "recent:" + it }) { query ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { edit(query); focus.clearFocus(); submit() }, modifier = Modifier.weight(1f)) {
+                                Text(query, modifier = Modifier.fillMaxWidth(), maxLines = 2)
+                            }
+                            TextButton(onClick = { removeRecent(query) }) { Text(stringResource(R.string.recent_remove)) }
+                        }
+                    }
+                }
+                if (state.submitted.isEmpty() && (recent.isEmpty() || state.input.isNotBlank())) item {
                     Text(stringResource(R.string.search_idle), Modifier.padding(20.dp))
-                } else if (state.items.isEmpty() && state.error == null) item {
+                } else if (state.submitted.isNotEmpty() && state.items.isEmpty() && state.error == null) item {
                     Text(stringResource(R.string.search_empty), Modifier.padding(20.dp))
                 }
                 items(state.items, key = { it.id }) { video -> VideoCard(video, onChannelOpen) { focus.clearFocus(); onVideoOpen(video) } }

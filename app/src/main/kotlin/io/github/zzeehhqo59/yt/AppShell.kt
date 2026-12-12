@@ -2,6 +2,8 @@ package io.github.zzeehhqo59.yt
 
 import androidx.activity.compose.BackHandler
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.database.LocalLibrary
+import io.github.zzeehhqo59.yt.core.database.LibrarySection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
@@ -26,16 +28,18 @@ import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 
 @Composable
 fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
-             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel, home: HomeViewModel, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
+             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel, home: HomeViewModel, library: LocalLibrary, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val searchState by search.state.collectAsStateWithLifecycle()
+    var libraryOpen by rememberSaveable { mutableStateOf<String?>(null) }
+    val local by library.state.collectAsStateWithLifecycle()
     val homeState by home.state.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
     val destination = Destination.valueOf(selected)
-    BackHandler(diagnosticsOpen || searchOpen) {
-        if (searchOpen) searchOpen = false else diagnosticsOpen = false
+    BackHandler(diagnosticsOpen || searchOpen || libraryOpen != null) {
+        if (searchOpen) searchOpen = false else if (libraryOpen != null) libraryOpen = null else diagnosticsOpen = false
     }
     Scaffold(
         topBar = {
@@ -57,21 +61,26 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             YtBottomBar(destination) {
                 selected = it.name
                 diagnosticsOpen = false
+                libraryOpen = null
                 searchOpen = false
             }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (searchOpen) holder.SaveableStateProvider("search") { SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry, onVideoOpen, onChannelOpen) }
+            if (searchOpen) holder.SaveableStateProvider("search") { SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry, onVideoOpen, onChannelOpen, local.searches.map { it.query }, library::removeSearch, library::clearSearches) }
             else when (destination) {
                 Destination.HOME -> holder.SaveableStateProvider("home") {
                     HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, onVideoOpen, onChannelOpen)
                 }
                 Destination.SHORTS -> ShortsScreen()
-                Destination.SUBSCRIPTIONS -> SubscriptionsScreen()
-                Destination.PROFILE -> if (diagnosticsOpen) {
+                Destination.SUBSCRIPTIONS -> SubscriptionLibrary(local, library, onChannelOpen)
+                Destination.PROFILE -> if (libraryOpen != null) {
+                    LibraryScreen(LibrarySection.valueOf(requireNotNull(libraryOpen)), local, library, { libraryOpen = null }, onVideoOpen, onChannelOpen)
+                } else if (diagnosticsOpen) {
                     DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}", { diagnosticsOpen = false }, onClearDiagnostics)
-                } else ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange) { diagnosticsOpen = true }
+                } else ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange, { diagnosticsOpen = true }) {
+                    LibraryMenu(local) { libraryOpen = it.name }
+                }
             }
         }
     }
