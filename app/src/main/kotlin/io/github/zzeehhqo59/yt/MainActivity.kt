@@ -20,6 +20,8 @@ import io.github.zzeehhqo59.yt.core.settings.ThemePreferences
 import io.github.zzeehhqo59.yt.designsystem.YtTheme
 import io.github.zzeehhqo59.yt.feature.home.ChannelViewModel
 import io.github.zzeehhqo59.yt.feature.home.HomeViewModel
+import io.github.zzeehhqo59.yt.feature.home.HomeFeedCache
+import java.io.File
 import io.github.zzeehhqo59.yt.feature.search.SearchRepository
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
@@ -46,7 +48,8 @@ class MainActivity : ComponentActivity() {
             val search = viewModel<SearchViewModel> {
                 SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics, library::recordSearch)
             }
-            val home = viewModel<HomeViewModel> { HomeViewModel(AppGraph.extractor, vm.diagnostics) }
+            val home = viewModel<HomeViewModel> { HomeViewModel(AppGraph.extractor, vm.diagnostics,
+                HomeFeedCache(File(applicationContext.cacheDir, "yt-home-v1"))) }
             val channel = viewModel<ChannelViewModel> { ChannelViewModel(AppGraph.extractor, vm.diagnostics) }
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()

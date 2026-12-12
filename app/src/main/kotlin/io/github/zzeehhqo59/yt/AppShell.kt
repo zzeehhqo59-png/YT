@@ -193,7 +193,10 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         { diagnosticsOpen = false }, onClearDiagnostics)
                     settingsOpen -> holder.SaveableStateProvider("settings") {
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
-                            { diagnosticsOpen = true }, { settingsOpen = false }) { BackupControls(local.loaded) }
+                            { diagnosticsOpen = true }, { settingsOpen = false }) {
+                            BackupControls(local.loaded)
+                            FeedCacheControls(home)
+                        }
                     }
                     else -> holder.SaveableStateProvider("you") {
                         YouScreen(local, library, { settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo)

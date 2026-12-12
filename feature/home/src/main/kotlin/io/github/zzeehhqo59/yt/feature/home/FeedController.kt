@@ -6,18 +6,16 @@ import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import io.github.zzeehhqo59.yt.core.model.VideoPage
 import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
-/** Main-thread controller shared by home and channel. A failed refresh retains previous content. */
+/** Main-thread controller; disk operations run on IO. Only home has persistent storage. */
 internal class FeedController(
     private val scope: CoroutineScope,
     private val diagnostics: DiagnosticStore,
     private val operation: Operation,
+    private val disk: HomeFeedCache? = null,
     private val fetch: suspend (String, String?) -> VideoPage
 ) {
     private data class Cache(val state: FeedState, val timestamp: Long)
@@ -27,20 +25,27 @@ internal class FeedController(
     private var key: String? = null
     private var job: Job? = null
     private var failedMore = false
+    private var clearing = false
 
     fun open(value: String) {
         if (key == value) {
             val cached = cache[value]
             val current = mutable.value
-            if (!current.loading && !current.loadingMore && current.error == null && cached != null && System.nanoTime() - cached.timestamp > 5 * 60_000_000_000L) refresh()
+            if (!current.loading && !current.loadingMore && current.error == null &&
+                (cached == null || !fresh(cached))) refresh()
             return
         }
         job?.cancel()
         key = value
+        failedMore = false
         val cached = cache[value]
         mutable.value = cached?.state ?: FeedState()
-        if (cached == null || System.nanoTime() - cached.timestamp > 5 * 60_000_000_000L) refresh()
+        if (clearing) return
+        if (cached != null && fresh(cached)) return
+        load(false, restoreDisk = cached == null && disk != null)
     }
+
+    private fun fresh(cached: Cache) = System.nanoTime() - cached.timestamp <= 5 * 60_000_000_000L
     fun refresh() = load(false)
     fun more() {
         val s = mutable.value
@@ -50,7 +55,9 @@ internal class FeedController(
     fun retry() {
         if (failedMore && mutable.value.error?.kind != FailureKind.EXPIRED_PAGE) more() else refresh()
     }
-    private fun load(more: Boolean) {
+
+    private fun load(more: Boolean, restoreDisk: Boolean = false) {
+        if (clearing) return
         val k = key ?: return
         val old = mutable.value
         val token = if (more) old.next ?: return else null
@@ -58,14 +65,34 @@ internal class FeedController(
         mutable.value = old.copy(loading = !more, loadingMore = more, error = null)
         job = scope.launch {
             try {
+                if (restoreDisk && disk != null) {
+                    val saved = try { withContext(Dispatchers.IO) { disk.read(k) } }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_READ, Operation.FEED_CACHE); null }
+                    ensureActive()
+                    if (saved != null && key == k) mutable.value = FeedState(items = saved.items,
+                        loaded = true, loading = true, fromDisk = true)
+                }
                 val page = fetch(k, token)
+                ensureActive()
+                if (key != k) return@launch
                 val next = if (more) old.append(page) else FeedState(
-                    items = page.items.distinctBy { it.id }.take(300), next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true)
+                    items = page.items.distinctBy { it.id }.take(300),
+                    next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true)
                 mutable.value = next
+                failedMore = false
                 cache[k] = Cache(next, System.nanoTime())
                 while (cache.size > 8) cache.remove(cache.keys.first())
+                // First-page refresh only. Never restore a process-local continuation token from disk.
+                if (!more && disk != null) {
+                    try { withContext(Dispatchers.IO) { disk.write(k, next.items) } }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
+                }
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
+                ensureActive()
+                if (key != k) return@launch
                 val kind = (error as? ExtractionFailure)?.kind ?: FailureKind.PROVIDER
                 val code = when (kind) {
                     FailureKind.NETWORK -> ErrorCode.NETWORK
@@ -75,9 +102,31 @@ internal class FeedController(
                 }
                 val event = diagnostics.report(code, operation)
                 failedMore = more
-                mutable.value = old.copy(loading = false, loadingMore = false, error = FeedError(kind, code.id, event.traceId))
+                mutable.value = mutable.value.copy(loading = false, loadingMore = false,
+                    error = FeedError(kind, code.id, event.traceId))
             }
         }
     }
-    fun clear() { job?.cancel(); key = null; mutable.value = FeedState() }
+
+    fun clear() { job?.cancel(); key = null; mutable.value = FeedState(); failedMore = false }
+
+    /** Cancel pending requests; join only before deletion so old writes cannot repopulate storage. */
+    suspend fun clearStored() {
+        if (clearing) return
+        clearing = true
+        val previous = job
+        previous?.cancel()
+        cache.clear()
+        key = null
+        failedMore = false
+        mutable.value = FeedState()
+        try {
+            previous?.join()
+            if (disk != null) withContext(Dispatchers.IO) { disk.clear() }
+        } finally {
+            clearing = false
+            // If the user navigated to Home during clearing, load the newly selected topic.
+            if (key != null) refresh()
+        }
+    }
 }
