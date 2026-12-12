@@ -1,6 +1,9 @@
 package io.github.zzeehhqo59.yt
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,16 +21,17 @@ internal fun WatchActions(video: VideoSummary, local: LibrarySnapshot, library: 
     LibraryStatus(local, library)
     val liked = local.contains(video.id, SavedKind.LIKE)
     val later = local.contains(video.id, SavedKind.WATCH_LATER)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = liked, enabled = local.loaded,
             onClick = { library.setSaved(video, SavedKind.LIKE, !liked) },
-            label = { Text(stringResource(if (liked) R.string.local_liked else R.string.local_like)) })
+            label = { Text(stringResource(if (liked) R.string.local_liked else R.string.local_like)) },
+            leadingIcon = { Icon(painterResource(R.drawable.you_like), contentDescription = null, modifier = Modifier.size(18.dp)) })
         FilterChip(selected = later, enabled = local.loaded,
             onClick = { library.setSaved(video, SavedKind.WATCH_LATER, !later) },
-            label = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) })
-    }
-    OutlinedButton(enabled = local.loaded, onClick = { pickerOpen = true }, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.playlist_add))
+            label = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) },
+            leadingIcon = { Icon(painterResource(R.drawable.you_later), contentDescription = null, modifier = Modifier.size(18.dp)) })
+        AssistChip(onClick = { pickerOpen = true }, enabled = local.loaded,
+            label = { Text(stringResource(R.string.watch_action_save)) })
     }
     if (pickerOpen) PlaylistPicker(video, local, library) { pickerOpen = false }
 }

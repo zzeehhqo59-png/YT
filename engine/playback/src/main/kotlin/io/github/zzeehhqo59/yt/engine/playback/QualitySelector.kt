@@ -1,16 +1,30 @@
 package io.github.zzeehhqo59.yt.engine.playback
 
 import io.github.zzeehhqo59.yt.core.model.PlaybackOption
+import io.github.zzeehhqo59.yt.core.model.SourceKind
 
 object QualitySelector {
-    /** Restore a previous choice after a URL refresh. Otherwise prefer up to 720p. */
-    fun choose(options: List<PlaybackOption>, requestedId: String? = null, requestedHeight: Int? = null): PlaybackOption? {
-        options.firstOrNull { it.id == requestedId }?.let { return it }
-        requestedHeight?.let { height -> options.firstOrNull { it.height == height }?.let { return it } }
-        val fixed = options.filter { it.height != null }
+    fun adaptive(option: PlaybackOption) = option.kind == SourceKind.DASH || option.kind == SourceKind.HLS
+
+    /**
+     * Auto uses Media3 adaptive selection for a real DASH/HLS manifest. If no manifest
+     * is available (or it failed), use a conservative fixed source, normally <=720p.
+     * Manual preference is independent of temporary fallbacks and stream IDs.
+     */
+    fun choose(options: List<PlaybackOption>, requestedHeight: Int? = null,
+               allowAdaptive: Boolean = true): PlaybackOption? {
+        val manifest = if (allowAdaptive) options.firstOrNull { it.kind == SourceKind.DASH }
+            ?: options.firstOrNull { it.kind == SourceKind.HLS } else null
+        if (requestedHeight == null && manifest != null) return manifest
+        val fixed = options.filter { !adaptive(it) && it.height != null }
+        if (requestedHeight != null) {
+            fixed.firstOrNull { it.height == requestedHeight }?.let { return it }
+            // Manifest tracks may provide the requested resolution even when direct streams do not.
+            if (manifest != null) return manifest
+        }
         val limit = requestedHeight ?: 720
         return fixed.filter { requireNotNull(it.height) <= limit }.maxByOrNull { requireNotNull(it.height) }
             ?: fixed.minByOrNull { requireNotNull(it.height) }
-            ?: options.firstOrNull()
+            ?: manifest
     }
 }

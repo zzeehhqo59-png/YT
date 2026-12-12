@@ -20,4 +20,12 @@
     <string name="watch_pause">หยุดชั่วคราว</string>
     <string name="watch_play">เล่น</string>
     <string name="watch_close">ปิดวิดีโอ</string>
+    <string name="watch_settings">การตั้งค่าการเล่น</string>
+    <string name="watch_controls">แสดงหรือซ่อนปุ่มควบคุม</string>
+    <string name="watch_done">เสร็จสิ้น</string>
+    <string name="watch_current_quality">ความละเอียดที่เล่นอยู่: %1$s</string>
+    <string name="watch_quality_fallback">จำค่า %1$s ไว้แล้ว วิดีโอนี้อาจใช้ความละเอียดอื่น</string>
+    <string name="watch_auto_fixed">อัตโนมัติใช้สตรีมความละเอียดคงที่ที่มี เมื่อไม่มีสตรีมปรับคุณภาพได้</string>
+    <string name="watch_quality_remember">จดจำค่านี้สำหรับวิดีโอถัดไปจนกว่าจะเปลี่ยน</string>
+    <string name="watch_quality_save_failed">บันทึกความละเอียดไม่สำเร็จ กรุณาเลือกอีกครั้ง</string>
 </resources>
