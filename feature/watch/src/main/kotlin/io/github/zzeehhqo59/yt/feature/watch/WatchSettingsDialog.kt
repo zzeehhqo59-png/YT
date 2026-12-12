@@ -1,0 +1,102 @@
+package io.github.zzeehhqo59.yt.feature.watch
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import io.github.zzeehhqo59.yt.core.model.SourceKind
+
+@Composable
+internal fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
+                                 quality: (Int?) -> Unit, speed: (Float) -> Unit) {
+    var page by remember { mutableStateOf(0) }
+    var manifestHeights by remember { mutableStateOf(emptyList<Int>()) }
+    DisposableEffect(player) {
+        fun updateTracks() {
+            manifestHeights = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+                .flatMap { group -> (0 until group.length).filter { group.isTrackSupported(it) }
+                    .map { group.getTrackFormat(it).height } }.filter { it > 0 }.distinct()
+        }
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateTracks() }
+        }
+        player.addListener(listener)
+        updateTracks()
+        onDispose { player.removeListener(listener) }
+    }
+    val current = state.choices.firstOrNull { it.id == state.selectedId }
+    val adaptive = current?.kind in setOf(SourceKind.DASH, SourceKind.HLS)
+    val heights = (state.choices.mapNotNull { it.height } + if (adaptive) manifestHeights else emptyList())
+        .distinct().sortedDescending()
+    val preferredLabel = state.preferredHeight?.let { "${it}p" } ?: stringResource(R.string.watch_auto)
+    val actual = state.actualHeight ?: current?.height
+    val actualLabel = actual?.let { "${it}p" } ?: "—"
+    val canSelect = state.choices.isNotEmpty() && state.phase != WatchPhase.RESOLVING
+    AlertDialog(onDismissRequest = close,
+        title = { Text(stringResource(when (page) { 1 -> R.string.watch_quality; 2 -> R.string.watch_speed; else -> R.string.watch_settings })) },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                when (page) {
+                    0 -> {
+                        SettingsRow(stringResource(R.string.watch_quality), preferredLabel, canSelect) { page = 1 }
+                        SettingsRow(stringResource(R.string.watch_speed), "${state.speed}×", true) { page = 2 }
+                        Text(stringResource(R.string.watch_current_quality, actualLabel),
+                            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (state.preferredHeight != null && actual != null && actual != state.preferredHeight) Text(
+                            stringResource(R.string.watch_quality_fallback, preferredLabel), style = MaterialTheme.typography.bodySmall)
+                        if (state.preferredHeight == null && !adaptive && current != null) Text(
+                            stringResource(R.string.watch_auto_fixed), style = MaterialTheme.typography.bodySmall)
+                    }
+                    1 -> {
+                        QualityRadio(stringResource(R.string.watch_auto), state.preferredHeight == null) { quality(null); close() }
+                        if (state.preferredHeight != null && state.preferredHeight !in heights) Text(
+                            stringResource(R.string.watch_quality_fallback, preferredLabel), Modifier.padding(vertical = 6.dp),
+                            style = MaterialTheme.typography.bodySmall)
+                        heights.forEach { height ->
+                            QualityRadio("${height}p", state.preferredHeight == height) { quality(height); close() }
+                        }
+                        Text(stringResource(R.string.watch_quality_remember), Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    2 -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { value ->
+                        QualityRadio("${value}×", state.speed == value) { speed(value); close() }
+                    }
+                }
+                if (state.qualitySaveFailed) Text(stringResource(R.string.watch_quality_save_failed), color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (page == 0) close() else page = 0 }) {
+            Text(stringResource(if (page == 0) R.string.watch_done else R.string.watch_back))
+        } })
+}
+
+@Composable
+private fun SettingsRow(label: String, value: String, enabled: Boolean, select: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, onClick = select),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun QualityRadio(label: String, selected: Boolean, select: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = select),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Text(label)
+    }
+}

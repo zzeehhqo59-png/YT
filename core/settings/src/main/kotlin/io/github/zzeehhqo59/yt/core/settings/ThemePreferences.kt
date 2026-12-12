@@ -12,7 +12,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
-private val Context.settingsStore by preferencesDataStore(name = "yt_settings")
+internal val Context.settingsStore by preferencesDataStore(name = "yt_settings")
 
 class ThemePreferences(context: Context, private val diagnostics: DiagnosticStore) {
     private val store = context.applicationContext.settingsStore

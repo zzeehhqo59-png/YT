@@ -20,4 +20,12 @@
     <string name="watch_pause">Pause</string>
     <string name="watch_play">Play</string>
     <string name="watch_close">Close player</string>
+    <string name="watch_settings">Playback settings</string>
+    <string name="watch_controls">Show or hide playback controls</string>
+    <string name="watch_done">Done</string>
+    <string name="watch_current_quality">Current video: %1$s</string>
+    <string name="watch_quality_fallback">Preferred %1$s is kept; this video may use a different quality.</string>
+    <string name="watch_auto_fixed">Auto uses the available fixed stream when adaptive streaming is unavailable.</string>
+    <string name="watch_quality_remember">Your choice applies to new videos until changed.</string>
+    <string name="watch_quality_save_failed">Could not save quality to storage. Try choosing it again.</string>
 </resources>

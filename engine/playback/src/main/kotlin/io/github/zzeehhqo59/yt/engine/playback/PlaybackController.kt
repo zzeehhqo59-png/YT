@@ -22,7 +22,15 @@ class PlaybackController(context: Context) {
     val position: Long get() = exo.currentPosition.coerceAtLeast(0)
     val seekable: Boolean get() = exo.isCurrentMediaItemSeekable
 
-    fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float) {
+    fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float,
+                preferredHeight: Int? = null) {
+        // Reset any previous video cap before preparing the next stream.
+        val height = if (QualitySelector.adaptive(option)) preferredHeight else null
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
+            .setForceHighestSupportedBitrate(false)
+            .setForceLowestBitrate(false)
+            .build()
         exo.setMediaSource(sources.create(option), if (positionMs > 0) positionMs else C.TIME_UNSET)
         exo.setPlaybackSpeed(speed)
         exo.playWhenReady = play

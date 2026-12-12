@@ -3,6 +3,10 @@ package io.github.zzeehhqo59.yt.feature.watch
 import android.content.Context
 import io.github.zzeehhqo59.yt.core.database.LocalLibrary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import androidx.media3.common.VideoSize
+import io.github.zzeehhqo59.yt.core.settings.PlaybackPreferences
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,8 +45,17 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var resumePosition = 0L
     private var refreshed = false
     private var released = false
+    private val preferences = PlaybackPreferences(context, diagnostics)
+    private val initialQuality = viewModelScope.async { preferences.readQuality() }
+    private var qualityLoaded = false
+    private var preferredHeight: Int? = null
+    private val qualityWrites = Channel<Int>(Channel.CONFLATED)
+    private var adaptiveFallback = false
 
     private val listener = object : Player.Listener {
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            mutable.update { it.copy(actualHeight = videoSize.height.takeIf { height -> height > 0 }) }
+        }
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY && mutable.value.phase == WatchPhase.PREPARING)
                 mutable.update { it.copy(phase = WatchPhase.READY) }
@@ -67,7 +80,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 resolve(resumePosition, play = player.playWhenReady, refresh = true)
             } else if (status == 429) {
                 fail(WatchFailure.LIMITED, ErrorCode.RATE_LIMITED, Operation.PLAY)
-            } else {
+            } else if (!tryAdaptiveFallback(resumePosition, player.playWhenReady || pendingPlay)) {
                 fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
             }
         }
@@ -75,6 +88,18 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     init {
         player.addListener(listener)
+        viewModelScope.launch {
+            for (value in qualityWrites) {
+                try {
+                    preferences.setQuality(value.takeIf { it > 0 })
+                    mutable.update { it.copy(qualitySaveFailed = false) }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) {
+                    diagnostics.report(ErrorCode.SETTINGS_WRITE, Operation.WRITE_PLAYBACK_SETTINGS)
+                    mutable.update { it.copy(qualitySaveFailed = true) }
+                }
+            }
+        }
         viewModelScope.launch {
             while (isActive) {
                 delay(5_000)
@@ -89,8 +114,10 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         history.reset()
         videoId = id
         options = emptyList()
-        mutable.value = WatchState(activeId = id, speed = mutable.value.speed)
+        mutable.value = WatchState(activeId = id, speed = mutable.value.speed,
+            preferredHeight = preferredHeight, qualitySaveFailed = mutable.value.qualitySaveFailed)
         refreshed = false
+        adaptiveFallback = false
         resolve(0, play = true, refresh = false, restore = true)
     }
 
@@ -105,7 +132,9 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         pendingPlay = false
         resumePosition = 0L
         refreshed = false
-        mutable.value = WatchState(speed = mutable.value.speed)
+        adaptiveFallback = false
+        mutable.value = WatchState(speed = mutable.value.speed, preferredHeight = preferredHeight,
+            qualitySaveFailed = mutable.value.qualitySaveFailed)
         controller.stop()
     }
 
@@ -134,17 +163,37 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun retry() {
         if (mutable.value.phase == WatchPhase.RESOLVING) return
         refreshed = false
+        adaptiveFallback = false
         resolve(resumePosition, play = true, refresh = true)
     }
 
-    fun selectQuality(id: String) {
-        val option = options.firstOrNull { it.id == id } ?: return
-        if (mutable.value.phase == WatchPhase.RESOLVING || (mutable.value.selectedId == id && mutable.value.error == null)) return
+    fun selectQuality(height: Int?) {
+        if (height != null && height !in 1..8640) return
+        if (!qualityLoaded || mutable.value.phase == WatchPhase.RESOLVING || options.isEmpty()) return
+        preferredHeight = height
+        mutable.update { it.copy(preferredHeight = height, qualitySaveFailed = false) }
+        qualityWrites.trySend(height ?: 0)
+        adaptiveFallback = false
+        val option = QualitySelector.choose(options, preferredHeight) ?: return
+        val previous = options.firstOrNull { it.id == mutable.value.selectedId }
+        // For adaptive sources the same URL may need a different track cap.
+        if (previous?.id == option.id && !QualitySelector.adaptive(option) && mutable.value.error == null) return
         history.save(mutable.value.video)
         val position = if (controller.seekable) controller.position else resumePosition
         val play = player.playWhenReady || mutable.value.phase == WatchPhase.FAILED
         refreshed = false
         prepare(option, position, play)
+    }
+
+    private fun tryAdaptiveFallback(position: Long, play: Boolean): Boolean {
+        if (adaptiveFallback) return false
+        val current = options.firstOrNull { it.id == mutable.value.selectedId } ?: return false
+        if (!QualitySelector.adaptive(current)) return false
+        val fallback = QualitySelector.choose(options, preferredHeight, allowAdaptive = false) ?: return false
+        adaptiveFallback = true
+        diagnostics.report(ErrorCode.PLAYBACK, Operation.PLAY)
+        prepare(fallback, position, play)
+        return true
     }
 
     fun selectSpeed(speed: Float) {
@@ -155,7 +204,6 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     private fun resolve(position: Long, play: Boolean, refresh: Boolean, restore: Boolean = false) {
         val id = videoId ?: return
-        val previous = options.firstOrNull { it.id == mutable.value.selectedId }
         val operation = if (refresh) Operation.REFRESH_STREAM else Operation.RESOLVE_STREAM
         load?.cancel()
         pendingPlay = play
@@ -164,6 +212,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         controller.stop()
         load = viewModelScope.launch {
             try {
+                if (!qualityLoaded) {
+                    preferredHeight = initialQuality.await()
+                    qualityLoaded = true
+                    mutable.update { it.copy(preferredHeight = preferredHeight) }
+                }
                 val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
                 val plan = extractor.playback(id)
                 coroutineContext.ensureActive()
@@ -171,7 +224,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 options = plan.options
                 mutable.update { it.copy(video = plan.video, related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) }) }
-                val chosen = QualitySelector.choose(options, previous?.id, previous?.height)
+                val chosen = QualitySelector.choose(options, preferredHeight, allowAdaptive = !adaptiveFallback)
                 if (chosen == null) {
                     fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)
                 } else prepare(chosen, startPosition, pendingPlay)
@@ -193,11 +246,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private fun prepare(option: PlaybackOption, position: Long, play: Boolean) {
         pendingPlay = play
         resumePosition = position
-        mutable.update { it.copy(phase = WatchPhase.PREPARING, selectedId = option.id, error = null, playing = false) }
+        mutable.update { it.copy(phase = WatchPhase.PREPARING, selectedId = option.id, actualHeight = null, error = null, playing = false) }
         try {
-            controller.prepare(option, position, foreground && play, mutable.value.speed)
+            controller.prepare(option, position, foreground && play, mutable.value.speed, preferredHeight)
         } catch (failure: Exception) {
-            fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
+            if (!tryAdaptiveFallback(position, play)) fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
         }
     }
 
@@ -211,6 +264,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         history.save(mutable.value.video)
         released = true
         load?.cancel()
+        qualityWrites.close()
         player.removeListener(listener)
         controller.release()
         super.onCleared()
