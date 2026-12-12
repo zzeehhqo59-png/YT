@@ -1,0 +1,14 @@
+<resources>
+    <string name="backup_title">Backup and restore</string>
+    <string name="backup_privacy">Exports watch history, resume positions, liked videos, watch later, subscriptions and searches as readable JSON. Keep this file private. Theme settings and videos are not included.</string>
+    <string name="backup_export">Export library</string>
+    <string name="backup_import">Import library</string>
+    <string name="backup_confirm">Merge this backup?</string>
+    <string name="backup_counts">History: %1$d · Saved: %2$d · Channels: %3$d · Searches: %4$d</string>
+    <string name="backup_merge">Existing items are kept; when the same item exists, the newer record wins. Searches are limited to the latest 100. Previously deleted items may return if present in the backup.</string>
+    <string name="backup_exported">Backup saved.</string>
+    <string name="backup_imported">Backup merged successfully.</string>
+    <string name="backup_export_failed">Could not export. The selected file may be incomplete.</string>
+    <string name="backup_invalid">Invalid, unsupported or oversized backup file. Nothing was imported.</string>
+    <string name="backup_import_failed">Import failed. No partial database changes were committed.</string>
+</resources>

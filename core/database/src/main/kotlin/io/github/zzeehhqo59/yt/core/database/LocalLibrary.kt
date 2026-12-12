@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     private val database = YtDatabase.open(context)
     private val dao = database.library()
+    private val backups = BackupTransactions(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requests = Channel<suspend () -> Unit>(64)
     private val errors = MutableStateFlow<String?>(null)
@@ -55,6 +56,19 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     private fun write(action: suspend () -> Unit) {
         if (requests.trySend(action).isFailure) errors.value = report()
     }
+
+    private suspend fun <T> queued(action: suspend () -> T): T {
+        val result = CompletableDeferred<T>()
+        requests.send {
+            try { result.complete(action()) }
+            catch (cancel: CancellationException) { result.cancel(cancel); throw cancel }
+            catch (failure: Exception) { errors.value = report(); result.completeExceptionally(failure) }
+        }
+        return result.await()
+    }
+
+    suspend fun exportLibrary(): LibraryBackup = queued { backups.snapshot() }
+    suspend fun importLibrary(backup: LibraryBackup) = queued { backups.merge(backup) }
 
     fun retry() { errors.value = null; reloads.update { it + 1 } }
 

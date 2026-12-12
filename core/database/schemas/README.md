@@ -1,1 +1,1 @@
-Room schema JSON is generated here by CI (see the schema artifact). Before any schema change, retain the generated v1 JSON in this directory and add an explicit tested migration. Do not use destructive fallback.
+Room v1 schema retained from the successful PR #5 build, artifact 16594652296 (identity hash c3f5126eea12a44fc74d646fec5d058f). Keep all schema versions in Git. Future migrations must preserve the existing tables and be tested on device/emulator. Never use destructive fallback.

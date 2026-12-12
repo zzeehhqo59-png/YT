@@ -8,6 +8,14 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 internal interface LibraryDao {
     @Query("SELECT * FROM watch_history ORDER BY watchedAt DESC")
+    suspend fun allHistory(): List<HistoryRow>
+    @Query("SELECT * FROM saved_videos ORDER BY savedAt DESC")
+    suspend fun allSaved(): List<SavedRow>
+    @Query("SELECT * FROM subscriptions ORDER BY subscribedAt DESC")
+    suspend fun allSubscriptions(): List<SubscriptionRow>
+    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC LIMIT 100")
+    suspend fun allSearches(): List<SearchRow>
+    @Query("SELECT * FROM watch_history ORDER BY watchedAt DESC")
     fun history(): Flow<List<HistoryRow>>
     @Query("SELECT * FROM watch_history WHERE id = :id LIMIT 1")
     suspend fun historyFor(id: String): HistoryRow?

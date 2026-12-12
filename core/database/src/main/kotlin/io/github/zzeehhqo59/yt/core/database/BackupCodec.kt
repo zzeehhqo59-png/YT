@@ -1,0 +1,167 @@
+package io.github.zzeehhqo59.yt.core.database
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.URI
+
+/** Bounded, versioned JSON. Parse fully before attempting a database transaction. */
+object BackupCodec {
+    const val MAX_BYTES = 16 * 1024 * 1024
+    private const val MAX_ROWS = 20_000
+    private const val FORMAT = "yt-local-library"
+    private const val VERSION = 1
+
+    fun write(backup: LibraryBackup, output: OutputStream) {
+        require(backup.count <= MAX_ROWS)
+        val root = JSONObject()
+            .put("format", FORMAT).put("version", VERSION)
+            .put("exportedAt", System.currentTimeMillis())
+            .put("history", array(backup.history) { row -> JSONObject()
+                .put("video", encodeVideo(row.video)).put("positionMs", row.positionMs)
+                .put("durationMs", row.durationMs).put("watchedAt", row.watchedAt).put("completed", row.completed) })
+            .put("saved", array(backup.saved) { row -> JSONObject()
+                .put("video", encodeVideo(row.video)).put("kind", row.kind).put("savedAt", row.savedAt) })
+            .put("subscriptions", array(backup.subscriptions) { row -> JSONObject()
+                .put("id", row.id).put("name", row.name).put("url", row.url)
+                .put("avatarUrl", row.avatarUrl ?: JSONObject.NULL).put("subscribedAt", row.subscribedAt) })
+            .put("searches", array(backup.searches) { row -> JSONObject()
+                .put("query", row.query).put("searchedAt", row.searchedAt) })
+        decode(root) // Do not report success for a backup our own reader cannot accept.
+        val bytes = root.toString().toByteArray(Charsets.UTF_8)
+        require(bytes.size <= MAX_BYTES)
+        output.write(bytes)
+        output.flush()
+    }
+
+    fun read(input: InputStream): LibraryBackup {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (n == 0) continue
+            require(out.size() + n <= MAX_BYTES)
+            out.write(buffer, 0, n)
+        }
+        // Strict UTF-8 decoding rejects malformed byte sequences.
+        val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString()
+        checkDepth(text)
+        val tokener = JSONTokener(text)
+        val root = tokener.nextValue() as? JSONObject ?: error("Not a backup object")
+        require(tokener.nextClean() == '\u0000')
+        return decode(root)
+    }
+
+    private fun decode(root: JSONObject): LibraryBackup {
+        require(root.string("format", 40) == FORMAT && root.number("version") == VERSION.toLong())
+        val history = root.getJSONArray("history")
+        val saved = root.getJSONArray("saved")
+        val subscriptions = root.getJSONArray("subscriptions")
+        val searches = root.getJSONArray("searches")
+        require(history.length().toLong() + saved.length() + subscriptions.length() + searches.length() <= MAX_ROWS)
+        return LibraryBackup(
+            rows(history) { row ->
+                val position = row.number("positionMs")
+                val duration = row.number("durationMs")
+                require(duration == 0L || position <= duration + 60_000L)
+                HistoryRow(decodeVideo(row.getJSONObject("video")), position, duration, row.number("watchedAt"), row.boolean("completed"))
+            },
+            rows(saved) { row ->
+                val kind = row.string("kind", 32)
+                require(kind in SavedKind.entries.map { it.name })
+                SavedRow(decodeVideo(row.getJSONObject("video")), kind, row.number("savedAt"))
+            },
+            rows(subscriptions) { row ->
+                val id = row.string("id", 200)
+                val url = row.string("url", 2048)
+                require(id.isNotBlank() && validChannelUrl(url))
+                SubscriptionRow(id, row.string("name", 4096), url, row.artwork("avatarUrl"), row.number("subscribedAt"))
+            },
+            rows(searches) { row ->
+                val query = row.string("query", 300)
+                require(query.isNotBlank())
+                SearchRow(query, row.number("searchedAt"))
+            }
+        )
+    }
+
+    // Bound nesting before Android's recursive JSON parser sees untrusted input.
+    private fun checkDepth(text: String) {
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (ch in text) {
+            require(ch != '\u0000')
+            if (quoted) {
+                if (escaped) escaped = false
+                else if (ch == '\\') escaped = true
+                else if (ch == '"') quoted = false
+            } else when (ch) {
+                '"' -> quoted = true
+                '{', '[' -> { depth++; require(depth <= 12) }
+                '}', ']' -> { depth--; require(depth >= 0) }
+                '\'' -> error("Use JSON double quotes")
+                '/' -> error("JSON comments are not accepted")
+                '#' -> error("JSON comments are not accepted")
+            }
+        }
+        require(depth == 0 && !quoted)
+    }
+
+    private fun encodeVideo(v: StoredVideo) = JSONObject()
+        .put("id", v.id).put("title", v.title).put("channelName", v.channelName)
+        .put("thumbnailUrl", v.thumbnailUrl ?: JSONObject.NULL)
+        .put("durationSeconds", v.durationSeconds ?: JSONObject.NULL)
+        .put("viewCount", v.viewCount ?: JSONObject.NULL).put("isShort", v.isShort)
+        .put("publishedLabel", v.publishedLabel ?: JSONObject.NULL)
+        .put("channelUrl", v.channelUrl ?: JSONObject.NULL)
+        .put("channelAvatarUrl", v.channelAvatarUrl ?: JSONObject.NULL)
+
+    private fun decodeVideo(o: JSONObject): StoredVideo {
+        val id = o.string("id", 11)
+        require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+        val channel = o.optionalString("channelUrl", 2048)?.takeIf(::validChannelUrl)
+        return StoredVideo(id, o.string("title", 8192), o.string("channelName", 4096),
+            o.artwork("thumbnailUrl"), o.optionalNumber("durationSeconds"), o.optionalNumber("viewCount"),
+            o.boolean("isShort"), o.optionalString("publishedLabel", 4096), channel, o.artwork("channelAvatarUrl"))
+    }
+
+    private fun validChannelUrl(value: String): Boolean = runCatching {
+        val u = URI(value)
+        u.scheme == "https" && u.userInfo == null && u.port in listOf(-1, 443) &&
+            u.host in setOf("www.youtube.com", "youtube.com", "m.youtube.com") &&
+            (u.path.startsWith("/channel/") || u.path.startsWith("/@") ||
+                u.path.startsWith("/user/") || u.path.startsWith("/c/"))
+    }.getOrDefault(false)
+
+    private fun JSONObject.artwork(key: String): String? = optionalString(key, 4096)?.takeIf { value ->
+        runCatching {
+            val u = URI(value)
+            val host = u.host.orEmpty().lowercase(java.util.Locale.ROOT)
+            u.scheme == "https" && u.userInfo == null && u.port in listOf(-1, 443) &&
+                (host == "ytimg.com" || host.endsWith(".ytimg.com") ||
+                    host == "googleusercontent.com" || host.endsWith(".googleusercontent.com") ||
+                    host == "ggpht.com" || host.endsWith(".ggpht.com"))
+        }.getOrDefault(false)
+    }
+
+    private fun JSONObject.string(key: String, limit: Int): String =
+        (get(key) as? String ?: error("Invalid string")).also { require(it.length <= limit && '\u0000' !in it) }
+    private fun JSONObject.optionalString(key: String, limit: Int): String? =
+        if (isNull(key)) null else string(key, limit)
+    private fun JSONObject.number(key: String): Long {
+        val n = get(key)
+        require(n is Int || n is Long)
+        return (n as Number).toLong().also { require(it in 0..9_000_000_000_000_000L) }
+    }
+    private fun JSONObject.optionalNumber(key: String): Long? = if (isNull(key)) null else number(key)
+    private fun JSONObject.boolean(key: String): Boolean = get(key) as? Boolean ?: error("Invalid boolean")
+    private fun <T> array(items: List<T>, encode: (T) -> JSONObject): JSONArray =
+        JSONArray().also { arr -> items.forEach { arr.put(encode(it)) } }
+    private fun <T> rows(array: JSONArray, decode: (JSONObject) -> T): List<T> =
+        List(array.length()) { decode(array.getJSONObject(it)) }
+}
