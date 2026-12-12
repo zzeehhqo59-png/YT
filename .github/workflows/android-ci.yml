@@ -35,7 +35,7 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
       - name: Unit tests, lint and assemble
-        run: gradle --no-daemon --stacktrace test lintDebug assembleDebug
+        run: gradle --no-daemon --stacktrace test lintDebug assembleDebug :core:database:assembleDebugAndroidTest
       - name: Upload development APK
         uses: actions/upload-artifact@v4
         with:

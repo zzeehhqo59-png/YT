@@ -8,6 +8,7 @@ import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.core.model.ChannelSummary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +32,7 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     init {
         scope.launch {
             for (write in requests) {
-                try { write(); errors.value = null }
+                try { write() }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { errors.value = report() }
             }
@@ -57,10 +58,24 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
 
     fun retry() { errors.value = null; reloads.update { it + 1 } }
 
-    suspend fun resumePosition(id: String): Long = try {
-        dao.historyFor(id)?.let { ResumePolicy.resume(it.positionMs, it.durationMs, it.completed) } ?: 0L
-    } catch (cancel: CancellationException) { throw cancel }
-    catch (_: Exception) { errors.value = report(); 0L }
+    suspend fun resumePosition(id: String): Long {
+        // Read after previously queued checkpoints, even when a video is reopened immediately.
+        val result = CompletableDeferred<Long>()
+        requests.send {
+            try {
+                result.complete(dao.historyFor(id)?.let {
+                    ResumePolicy.resume(it.positionMs, it.durationMs, it.completed)
+                } ?: 0L)
+            } catch (cancel: CancellationException) {
+                result.cancel(cancel)
+                throw cancel
+            } catch (_: Exception) {
+                errors.value = report()
+                result.complete(0L)
+            }
+        }
+        return result.await()
+    }
 
     fun recordPlayback(video: VideoSummary, positionMs: Long, durationMs: Long) {
         val position = positionMs.coerceAtLeast(0)

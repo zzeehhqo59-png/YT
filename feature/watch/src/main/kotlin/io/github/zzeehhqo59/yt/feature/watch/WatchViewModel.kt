@@ -45,6 +45,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY && mutable.value.phase == WatchPhase.PREPARING)
                 mutable.update { it.copy(phase = WatchPhase.READY) }
+            if (playbackState == Player.STATE_ENDED) history.save(mutable.value.video)
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mutable.update { it.copy(playing = isPlaying) }

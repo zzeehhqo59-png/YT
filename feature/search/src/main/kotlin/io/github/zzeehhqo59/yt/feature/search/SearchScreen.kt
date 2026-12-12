@@ -56,9 +56,9 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                         }
                     }
                 }
-                if (state.submitted.isEmpty() && recent.isEmpty()) item {
+                if (state.submitted.isEmpty() && (recent.isEmpty() || state.input.isNotBlank())) item {
                     Text(stringResource(R.string.search_idle), Modifier.padding(20.dp))
-                } else if (state.items.isEmpty() && state.error == null) item {
+                } else if (state.submitted.isNotEmpty() && state.items.isEmpty() && state.error == null) item {
                     Text(stringResource(R.string.search_empty), Modifier.padding(20.dp))
                 }
                 items(state.items, key = { it.id }) { video -> VideoCard(video, onChannelOpen) { focus.clearFocus(); onVideoOpen(video) } }
