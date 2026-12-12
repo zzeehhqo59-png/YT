@@ -34,12 +34,13 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val searchState by search.state.collectAsStateWithLifecycle()
     var libraryOpen by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistsOpen by rememberSaveable { mutableStateOf(false) }
     val local by library.state.collectAsStateWithLifecycle()
     val homeState by home.state.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
     val destination = Destination.valueOf(selected)
-    BackHandler(diagnosticsOpen || searchOpen || libraryOpen != null) {
-        if (searchOpen) searchOpen = false else if (libraryOpen != null) libraryOpen = null else diagnosticsOpen = false
+    BackHandler(diagnosticsOpen || searchOpen || libraryOpen != null || playlistsOpen) {
+        if (searchOpen) searchOpen = false else if (libraryOpen != null) libraryOpen = null else if (playlistsOpen) playlistsOpen = false else diagnosticsOpen = false
     }
     Scaffold(
         topBar = {
@@ -62,6 +63,7 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 selected = it.name
                 diagnosticsOpen = false
                 libraryOpen = null
+                playlistsOpen = false
                 searchOpen = false
             }
         }
@@ -74,12 +76,15 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 }
                 Destination.SHORTS -> ShortsScreen()
                 Destination.SUBSCRIPTIONS -> SubscriptionLibrary(local, library, onChannelOpen)
-                Destination.PROFILE -> if (libraryOpen != null) {
+                Destination.PROFILE -> if (playlistsOpen) {
+                    PlaylistScreen(local, library, { playlistsOpen = false }, onVideoOpen, onChannelOpen)
+                } else if (libraryOpen != null) {
                     LibraryScreen(LibrarySection.valueOf(requireNotNull(libraryOpen)), local, library, { libraryOpen = null }, onVideoOpen, onChannelOpen)
                 } else if (diagnosticsOpen) {
                     DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}", { diagnosticsOpen = false }, onClearDiagnostics)
                 } else ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange, { diagnosticsOpen = true }) {
                     LibraryMenu(local) { libraryOpen = it.name }
+                    PlaylistMenu(local) { playlistsOpen = true }
                     BackupControls(local.loaded)
                 }
             }

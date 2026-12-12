@@ -76,6 +76,7 @@ class WatchActivity : ComponentActivity() {
                         startActivity(ChannelActivity.intent(this@WatchActivity, url))
                         finish()
                     }) { video ->
+                    var pickerOpen by rememberSaveable(video.id) { mutableStateOf(false) }
                     LibraryStatus(local, library)
                     val liked = local.contains(video.id, SavedKind.LIKE)
                     val later = local.contains(video.id, SavedKind.WATCH_LATER)
@@ -85,6 +86,10 @@ class WatchActivity : ComponentActivity() {
                         FilterChip(selected = later, enabled = local.loaded, onClick = { library.setSaved(video, SavedKind.WATCH_LATER, !later) },
                             label = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) })
                     }
+                    OutlinedButton(enabled = local.loaded, onClick = { pickerOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.playlist_add))
+                    }
+                    if (pickerOpen) PlaylistPicker(video, local, library) { pickerOpen = false }
                 }
             }
         }

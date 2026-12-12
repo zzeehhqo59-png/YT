@@ -5,7 +5,8 @@ data class LibraryBackup(
     val history: List<HistoryRow>,
     val saved: List<SavedRow>,
     val subscriptions: List<SubscriptionRow>,
-    val searches: List<SearchRow>
+    val searches: List<SearchRow>,
+    val playlists: List<PlaylistBundle> = emptyList()
 ) {
-    val count get() = history.size + saved.size + subscriptions.size + searches.size
+    val count get() = history.size + saved.size + subscriptions.size + searches.size + playlists.size + playlists.sumOf { it.videos.size }
 }

@@ -1,0 +1,17 @@
+<resources>
+    <string name="playlist_title">เพลย์ลิสต์</string>
+    <string name="playlist_create">สร้างเพลย์ลิสต์</string>
+    <string name="playlist_name">ชื่อเพลย์ลิสต์</string>
+    <string name="playlist_save">บันทึก</string>
+    <string name="playlist_add">บันทึกลงเพลย์ลิสต์</string>
+    <string name="playlist_done">เสร็จสิ้น</string>
+    <string name="playlist_rename">เปลี่ยนชื่อ</string>
+    <string name="playlist_delete">ลบเพลย์ลิสต์</string>
+    <string name="playlist_delete_confirm">ลบ %1$s และรายการวิดีโอในเพลย์ลิสต์นี้หรือไม่? ข้อมูลอื่นยังอยู่</string>
+    <string name="playlist_count">%1$d วิดีโอ</string>
+    <string name="playlist_empty">สร้างเพลย์ลิสต์แรกเพื่อจัดเก็บวิดีโอ</string>
+    <string name="playlist_empty_videos">เปิดวิดีโอแล้วเลือกบันทึกลงเพลย์ลิสต์เพื่อเพิ่มรายการ</string>
+    <string name="playlist_up">ขึ้น</string>
+    <string name="playlist_down">ลง</string>
+    <string name="backup_playlist_counts">เพลย์ลิสต์: %1$d · วิดีโอในเพลย์ลิสต์: %2$d</string>
+</resources>

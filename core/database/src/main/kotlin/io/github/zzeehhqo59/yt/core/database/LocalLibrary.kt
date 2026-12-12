@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     private val database = YtDatabase.open(context)
     private val dao = database.library()
+    private val playlistStore = PlaylistStore(database)
     private val backups = BackupTransactions(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requests = Channel<suspend () -> Unit>(64)
@@ -41,8 +42,8 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
         scope.launch {
             reloads.collectLatest {
                 try {
-                    combine(dao.history(), dao.saved(), dao.subscriptions(), dao.searches()) { h, s, c, q ->
-                        LibrarySnapshot(true, h, s, c, q)
+                    combine(dao.history(), dao.saved(), dao.subscriptions(), dao.searches(), database.playlists().observe()) { h, s, c, q, p ->
+                        LibrarySnapshot(true, h, s, c, q, playlists = p)
                     }.collect { raw.value = it }
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { raw.value = raw.value.copy(loaded = false, error = report()) }
@@ -122,6 +123,12 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
             }
         }
     }
+    fun createPlaylist(name: String, video: VideoSummary? = null) = write { playlistStore.create(name, video) }
+    fun renamePlaylist(id: String, name: String) = write { playlistStore.rename(id, name) }
+    fun deletePlaylist(id: String) = write { playlistStore.delete(id) }
+    fun setPlaylistVideo(id: String, video: VideoSummary, enabled: Boolean) = write { playlistStore.setVideo(id, video, enabled) }
+    fun movePlaylistVideo(id: String, videoId: String, direction: Int) = write { playlistStore.move(id, videoId, direction) }
+
     fun removeSearch(query: String) = write { dao.removeSearch(query) }
     fun clearSearches() = write { dao.clearSearches() }
 }

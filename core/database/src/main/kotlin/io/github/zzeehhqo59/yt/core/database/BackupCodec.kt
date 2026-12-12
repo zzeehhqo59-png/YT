@@ -13,7 +13,7 @@ object BackupCodec {
     const val MAX_BYTES = 16 * 1024 * 1024
     private const val MAX_ROWS = 20_000
     private const val FORMAT = "yt-local-library"
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun write(backup: LibraryBackup, output: OutputStream) {
         require(backup.count <= MAX_ROWS)
@@ -30,6 +30,12 @@ object BackupCodec {
                 .put("avatarUrl", row.avatarUrl ?: JSONObject.NULL).put("subscribedAt", row.subscribedAt) })
             .put("searches", array(backup.searches) { row -> JSONObject()
                 .put("query", row.query).put("searchedAt", row.searchedAt) })
+        root.put("playlists", array(backup.playlists) { bundle -> JSONObject()
+            .put("id", bundle.playlist.id).put("name", bundle.playlist.name)
+            .put("createdAt", bundle.playlist.createdAt).put("updatedAt", bundle.playlist.updatedAt)
+            .put("videos", array(bundle.orderedVideos) { item -> JSONObject()
+                .put("video", encodeVideo(item.video)).put("position", item.position).put("addedAt", item.addedAt) })
+        })
         decode(root) // Do not report success for a backup our own reader cannot accept.
         val bytes = root.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES)
@@ -57,12 +63,37 @@ object BackupCodec {
     }
 
     private fun decode(root: JSONObject): LibraryBackup {
-        require(root.string("format", 40) == FORMAT && root.number("version") == VERSION.toLong())
+        require(root.string("format", 40) == FORMAT)
+        val version = root.number("version")
+        require(version == 1L || version == VERSION.toLong())
         val history = root.getJSONArray("history")
         val saved = root.getJSONArray("saved")
         val subscriptions = root.getJSONArray("subscriptions")
         val searches = root.getJSONArray("searches")
-        require(history.length().toLong() + saved.length() + subscriptions.length() + searches.length() <= MAX_ROWS)
+        val playlists = if (version == 1L) JSONArray() else root.getJSONArray("playlists")
+        var total = history.length().toLong() + saved.length() + subscriptions.length() + searches.length() + playlists.length()
+        require(total <= MAX_ROWS)
+        val decodedPlaylists = rows(playlists) { row ->
+            val id = row.string("id", 36)
+            require(id.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")))
+            val name = row.string("name", 100)
+            require(name.isNotBlank() && name == name.trim())
+            val created = row.number("createdAt")
+            val updated = row.number("updatedAt")
+            require(updated >= created)
+            val items = row.getJSONArray("videos")
+            total += items.length()
+            require(total <= MAX_ROWS)
+            val videos = rows(items) { item ->
+                val position = item.number("position")
+                require(position < items.length())
+                PlaylistVideoRow(id, decodeVideo(item.getJSONObject("video")), position.toInt(), item.number("addedAt"))
+            }.sortedBy { it.position }
+            require(videos.map { it.video.id }.distinct().size == videos.size)
+            require(videos.withIndex().all { (index, item) -> index == item.position })
+            PlaylistBundle(PlaylistRow(id, name, created, updated), videos)
+        }
+        require(decodedPlaylists.map { it.playlist.id }.distinct().size == decodedPlaylists.size)
         return LibraryBackup(
             rows(history) { row ->
                 val position = row.number("positionMs")
@@ -85,7 +116,8 @@ object BackupCodec {
                 val query = row.string("query", 300)
                 require(query.isNotBlank())
                 SearchRow(query, row.number("searchedAt"))
-            }
+            },
+            decodedPlaylists
         )
     }
 

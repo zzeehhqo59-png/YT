@@ -1,0 +1,17 @@
+<resources>
+    <string name="playlist_title">Playlists</string>
+    <string name="playlist_create">New playlist</string>
+    <string name="playlist_name">Playlist name</string>
+    <string name="playlist_save">Save</string>
+    <string name="playlist_add">Save to playlists</string>
+    <string name="playlist_done">Done</string>
+    <string name="playlist_rename">Rename</string>
+    <string name="playlist_delete">Delete playlist</string>
+    <string name="playlist_delete_confirm">Delete %1$s and its entries? Other library items are kept.</string>
+    <string name="playlist_count">%1$d videos</string>
+    <string name="playlist_empty">Create your first playlist to organize videos.</string>
+    <string name="playlist_empty_videos">Open a video and choose Save to playlists to add it here.</string>
+    <string name="playlist_up">Move up</string>
+    <string name="playlist_down">Move down</string>
+    <string name="backup_playlist_counts">Playlists: %1$d · Playlist videos: %2$d</string>
+</resources>
