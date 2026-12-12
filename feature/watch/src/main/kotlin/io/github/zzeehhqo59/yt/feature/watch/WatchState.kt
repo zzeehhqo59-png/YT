@@ -14,5 +14,6 @@ data class WatchState(
     val selectedId: String? = null,
     val speed: Float = 1f,
     val error: WatchError? = null,
-    val playing: Boolean = false
+    val playing: Boolean = false,
+    val related: List<VideoSummary> = emptyList()
 )

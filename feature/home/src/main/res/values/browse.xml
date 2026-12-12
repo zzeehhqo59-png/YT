@@ -1,0 +1,22 @@
+<resources>
+    <string name="topic_discover">Explore</string>
+    <string name="topic_music">Music</string>
+    <string name="topic_tech">Technology</string>
+    <string name="topic_food">Cooking</string>
+    <string name="topic_travel">Travel</string>
+    <string name="topic_gaming">Gaming</string>
+    <string name="feed_discovery">Explore public videos by topic · Not personalized</string>
+    <string name="feed_empty">No videos found.</string>
+    <string name="feed_network">Network unavailable. Check your connection.</string>
+    <string name="feed_limited">Too many requests. Try again later.</string>
+    <string name="feed_expired">This page expired. Refresh to continue.</string>
+    <string name="feed_failed">Could not load videos.</string>
+    <string name="feed_retry">Try again</string>
+    <string name="feed_more">Load more</string>
+    <string name="channel_back">Back</string>
+    <string name="channel_title">Channel</string>
+    <string name="channel_failed">Could not load channel.</string>
+    <string name="channel_subscribers">%1$s subscribers</string>
+    <string name="channel_videos">Videos</string>
+    <string name="channel_no_videos">This channel has no available Videos tab.</string>
+</resources>

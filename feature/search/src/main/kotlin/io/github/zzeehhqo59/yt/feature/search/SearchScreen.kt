@@ -15,10 +15,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.designsystem.VideoCard
 
 @Composable
 fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Unit,
-                 loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit) {
+                 loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
     val focus = LocalFocusManager.current
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -43,7 +44,7 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                 } else if (state.items.isEmpty() && state.error == null) item {
                     Text(stringResource(R.string.search_empty), Modifier.padding(20.dp))
                 }
-                items(state.items, key = { it.id }) { video -> VideoResultCard(video) { focus.clearFocus(); onVideoOpen(video) } }
+                items(state.items, key = { it.id }) { video -> VideoCard(video, onChannelOpen) { focus.clearFocus(); onVideoOpen(video) } }
                 state.error?.let { error ->
                     item {
                         val message = when (error.kind) {

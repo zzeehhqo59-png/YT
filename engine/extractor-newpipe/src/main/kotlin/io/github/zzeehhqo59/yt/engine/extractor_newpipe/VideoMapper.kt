@@ -17,7 +17,8 @@ internal class VideoMapper(private val service: StreamingService) {
                     durationSeconds = item.duration.takeIf { it >= 0 },
                     viewCount = item.viewCount.takeIf { it >= 0 },
                     isShort = item.isShortFormContent,
-                    publishedLabel = item.textualUploadDate
+                    publishedLabel = item.textualUploadDate,
+                    channelUrl = item.uploaderUrl, channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url
                 )
             } catch (_: org.schabi.newpipe.extractor.exceptions.ParsingException) {
                 null
@@ -28,6 +29,7 @@ internal class VideoMapper(private val service: StreamingService) {
         id = service.streamLHFactory.getId(info.url), title = info.name,
         channelName = info.uploaderName.orEmpty(), thumbnailUrl = info.thumbnails.lastOrNull()?.url,
         durationSeconds = info.duration.takeIf { it >= 0 }, viewCount = info.viewCount.takeIf { it >= 0 },
-        publishedLabel = info.textualUploadDate
+        publishedLabel = info.textualUploadDate,
+        channelUrl = info.uploaderUrl, channelAvatarUrl = info.uploaderAvatars.lastOrNull()?.url
     )
 }

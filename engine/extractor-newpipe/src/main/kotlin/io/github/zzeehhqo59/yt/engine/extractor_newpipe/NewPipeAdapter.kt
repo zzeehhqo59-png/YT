@@ -18,10 +18,13 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import io.github.zzeehhqo59.yt.engine.extractor_api.VideoExtractor
 import java.io.IOException
+import io.github.zzeehhqo59.yt.core.model.ChannelSummary
+import io.github.zzeehhqo59.yt.engine.extractor_api.ChannelProvider
+import org.schabi.newpipe.extractor.channel.ChannelInfo
 import io.github.zzeehhqo59.yt.core.model.PlaybackPlan
 import io.github.zzeehhqo59.yt.engine.extractor_api.PlaybackExtractor
 
-class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor {
+class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor, ChannelProvider {
     private val pages = PageRegistry()
     private val mutex = Mutex()
     private val service by lazy {
@@ -40,6 +43,20 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
         }
     }
 
+    override suspend fun channel(url: String): ChannelSummary = runProvider {
+        val info = ChannelInfo.getInfo(service, url)
+        ChannelSummary(
+            id = service.channelLHFactory.getId(info.url), name = info.name,
+            avatarUrl = info.avatars.lastOrNull()?.url, bannerUrl = info.banners.lastOrNull()?.url,
+            subscriberCount = info.subscriberCount.takeIf { it >= 0 },
+            description = info.description,
+            hasVideos = info.tabs.any { "videos" in it.contentFilters }
+        )
+    }
+
+    override suspend fun uploads(channelId: String, continuation: String?): VideoPage =
+        channelUploads(channelId, continuation)
+
     override suspend fun channelUploads(channelId: String, continuation: String?): VideoPage = runProvider {
         val extractor = service.getChannelTabExtractorFromId(channelId, "videos")
         listPage("channel:" + channelId, extractor, continuation)
@@ -57,7 +74,8 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
 
     override suspend fun playback(videoId: String): PlaybackPlan = runProvider {
         val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
-        StreamMapper.plan(info, mapper.summary(info))
+        val plan = StreamMapper.plan(info, mapper.summary(info))
+        PlaybackPlan(plan.video, plan.options, mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId })
     }
 
     private fun listPage(scope: String, extractor: ListExtractor<InfoItem>, continuation: String?): VideoPage {

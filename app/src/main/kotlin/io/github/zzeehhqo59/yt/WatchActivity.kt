@@ -58,7 +58,16 @@ class WatchActivity : ComponentActivity() {
                 ThemePreference.DARK -> true
             }) {
                 WatchScreen(state, watch.player, fullscreen, close, { fullscreen = !fullscreen },
-                    watch::selectQuality, watch::selectSpeed, watch::retry)
+                    watch::selectQuality, watch::selectSpeed, watch::retry,
+                    { video ->
+                        // Replace the current watch session instead of stacking decoders.
+                        intent.putExtra(VIDEO_ID, video.id)
+                        watch.open(video.id)
+                    },
+                    { url ->
+                        startActivity(ChannelActivity.intent(this@WatchActivity, url))
+                        finish()
+                    })
             }
         }
     }

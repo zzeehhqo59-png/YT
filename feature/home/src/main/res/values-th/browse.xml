@@ -1,0 +1,22 @@
+<resources>
+    <string name="topic_discover">สำรวจ</string>
+    <string name="topic_music">เพลง</string>
+    <string name="topic_tech">เทคโนโลยี</string>
+    <string name="topic_food">อาหาร</string>
+    <string name="topic_travel">ท่องเที่ยว</string>
+    <string name="topic_gaming">เกม</string>
+    <string name="feed_discovery">สำรวจวิดีโอตามหัวข้อ · ยังไม่ปรับตามความสนใจ</string>
+    <string name="feed_empty">ไม่พบวิดีโอ</string>
+    <string name="feed_network">เชื่อมต่อไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต</string>
+    <string name="feed_limited">ผู้ให้บริการจำกัดคำขอ กรุณาลองใหม่ภายหลัง</string>
+    <string name="feed_expired">หน้าถัดไปหมดอายุ กรุณารีเฟรช</string>
+    <string name="feed_failed">ไม่สามารถโหลดวิดีโอได้</string>
+    <string name="feed_retry">ลองใหม่</string>
+    <string name="feed_more">โหลดเพิ่มเติม</string>
+    <string name="channel_back">ย้อนกลับ</string>
+    <string name="channel_title">ช่อง</string>
+    <string name="channel_failed">ไม่สามารถโหลดข้อมูลช่องได้</string>
+    <string name="channel_subscribers">ผู้ติดตาม %1$s คน</string>
+    <string name="channel_videos">วิดีโอ</string>
+    <string name="channel_no_videos">ช่องนี้ไม่มีแท็บวิดีโอที่เปิดใช้งาน</string>
+</resources>

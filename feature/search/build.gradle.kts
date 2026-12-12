@@ -22,6 +22,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.coroutines.core)
     implementation(libs.coil.compose)
+    implementation(project(":designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:diagnostics"))
     implementation(project(":engine:extractor-api"))

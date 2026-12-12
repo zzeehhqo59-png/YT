@@ -65,6 +65,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun open(id: String) {
         if (videoId == id) return
         videoId = id
+        options = emptyList()
+        mutable.value = WatchState(speed = mutable.value.speed)
         refreshed = false
         resolve(0, play = true, refresh = false)
     }
@@ -114,7 +116,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             try {
                 val plan = extractor.playback(id)
                 options = plan.options
-                mutable.update { it.copy(video = plan.video,
+                mutable.update { it.copy(video = plan.video, related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) }) }
                 val chosen = QualitySelector.choose(options, previous?.id, previous?.height)
                 if (chosen == null) {
