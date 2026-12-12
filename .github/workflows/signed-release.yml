@@ -1,0 +1,71 @@
+name: Signed production APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: signed-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production-signing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+      - name: Build unsigned production APK
+        run: gradle --no-daemon --stacktrace test lintRelease assembleRelease
+      - name: Sign and verify APK
+        shell: bash
+        env:
+          YT_KEYSTORE_B64: ${{ secrets.YT_KEYSTORE_B64 }}
+          YT_STORE_PASSWORD: ${{ secrets.YT_STORE_PASSWORD }}
+          YT_KEY_ALIAS: ${{ secrets.YT_KEY_ALIAS }}
+          YT_KEY_PASSWORD: ${{ secrets.YT_KEY_PASSWORD }}
+          YT_CERT_SHA256: ${{ vars.YT_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${YT_KEYSTORE_B64:?Configure YT_KEYSTORE_B64}"
+          : "${YT_STORE_PASSWORD:?Configure YT_STORE_PASSWORD}"
+          : "${YT_KEY_ALIAS:?Configure YT_KEY_ALIAS}"
+          : "${YT_KEY_PASSWORD:?Configure YT_KEY_PASSWORD}"
+          : "${YT_CERT_SHA256:?Configure YT_CERT_SHA256}"
+          expected="$(printf '%s' "$YT_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          umask 077
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/yt-signing.XXXXXXXX")"
+          trap 'rm -rf "$signing_dir"' EXIT
+          printf '%s' "$YT_KEYSTORE_B64" | base64 --decode > "$signing_dir/yt.jks"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          unsigned="app/build/outputs/apk/release/app-release-unsigned.apk"
+          mkdir -p release
+          "$tools/zipalign" -f 4 "$unsigned" "$signing_dir/aligned.apk"
+          "$tools/apksigner" sign --ks "$signing_dir/yt.jks" --ks-key-alias "$YT_KEY_ALIAS" \
+            --ks-pass env:YT_STORE_PASSWORD --key-pass env:YT_KEY_PASSWORD \
+            --out release/YT-release.apk "$signing_dir/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs release/YT-release.apk > "$signing_dir/verify.txt"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$signing_dir/verify.txt" | tr '[:upper:]' '[:lower:]')"
+          test "$actual" = "$expected"
+          "$tools/zipalign" -c 4 release/YT-release.apk
+          (cd release && sha256sum YT-release.apk > SHA256SUMS.txt)
+          printf '%s\n' "$actual" > release/CERT_SHA256.txt
+      - name: Upload verified signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-signed-production-${{ github.run_id }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14

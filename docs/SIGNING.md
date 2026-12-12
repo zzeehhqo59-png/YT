@@ -5,8 +5,9 @@ The owner must generate and securely retain a signing keystore (offline backup).
 Recommended owner workflow:
 1. Install JDK/keytool locally. Generate a dedicated YT release key with a strong password, e.g. keytool -genkeypair -v -keystore yt-release.jks -alias yt -keyalg RSA -keysize 4096 -validity 10000. Keep separate offline copies and store passwords securely.
 2. Record the SHA-256 certificate fingerprint with keytool -list -v -keystore yt-release.jks -alias yt. Never share private key material.
-3. Configure GitHub Actions repository/environment secrets through GitHub UI, not chat, for the encoded keystore and passwords. Production release workflow must fail closed when secrets are absent, verify the final APK certificate fingerprint and only distribute signed release builds.
-4. Back up existing dev library first (if installed APK supports export); import into the new production ID. Development build data is not automatically migrated to production.
-5. On each release, increment versionCode, test upgrade with same key, and verify database migration. Keep the signing identity for the lifetime of the app.
+3. Configure GitHub environment production-signing through GitHub UI, not chat: secrets YT_KEYSTORE_B64 (base64 of the keystore bytes), YT_STORE_PASSWORD, YT_KEY_ALIAS, YT_KEY_PASSWORD; environment variable YT_CERT_SHA256 (public fingerprint, 64 hex digits, optional colons). Protect environment with required approval if available, restrict deployment to main. Do not expose the encoded keystore in terminal history or logs.
+4. After code review and merge to main, manually run Actions > Signed production APK. The workflow builds release, signs with apksigner in a temporary directory, verifies the pinned public certificate and APK alignment, uploads only verified APK and checksums. It does not publish a GitHub release.
+5. Back up existing dev library first (if installed APK supports export); import into the new production ID. Development build data is not automatically migrated to production.
+6. On each release, increment versionCode, test upgrade with same key, and verify database migration. Keep the signing identity for the lifetime of the app.
 
-This increment documents the procedure; no actual signing credentials have been created or configured. No production APK or signed update continuity is claimed.
+This increment adds the manual main-only workflow and documents configuration; no actual signing credentials have been created or configured. The workflow has not been executed. No production APK or signed update continuity is claimed.

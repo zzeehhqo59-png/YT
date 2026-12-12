@@ -30,6 +30,7 @@ object BackupCodec {
                 .put("avatarUrl", row.avatarUrl ?: JSONObject.NULL).put("subscribedAt", row.subscribedAt) })
             .put("searches", array(backup.searches) { row -> JSONObject()
                 .put("query", row.query).put("searchedAt", row.searchedAt) })
+        decode(root) // Do not report success for a backup our own reader cannot accept.
         val bytes = root.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES)
         output.write(bytes)
@@ -48,9 +49,14 @@ object BackupCodec {
         }
         // Strict UTF-8 decoding rejects malformed byte sequences.
         val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString()
+        checkDepth(text)
         val tokener = JSONTokener(text)
         val root = tokener.nextValue() as? JSONObject ?: error("Not a backup object")
         require(tokener.nextClean() == '\u0000')
+        return decode(root)
+    }
+
+    private fun decode(root: JSONObject): LibraryBackup {
         require(root.string("format", 40) == FORMAT && root.number("version") == VERSION.toLong())
         val history = root.getJSONArray("history")
         val saved = root.getJSONArray("saved")
@@ -81,6 +87,29 @@ object BackupCodec {
                 SearchRow(query, row.number("searchedAt"))
             }
         )
+    }
+
+    // Bound nesting before Android's recursive JSON parser sees untrusted input.
+    private fun checkDepth(text: String) {
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (ch in text) {
+            require(ch != '\u0000')
+            if (quoted) {
+                if (escaped) escaped = false
+                else if (ch == '\\') escaped = true
+                else if (ch == '"') quoted = false
+            } else when (ch) {
+                '"' -> quoted = true
+                '{', '[' -> { depth++; require(depth <= 12) }
+                '}', ']' -> { depth--; require(depth >= 0) }
+                '\'' -> error("Use JSON double quotes")
+                '/' -> error("JSON comments are not accepted")
+                '#' -> error("JSON comments are not accepted")
+            }
+        }
+        require(depth == 0 && !quoted)
     }
 
     private fun encodeVideo(v: StoredVideo) = JSONObject()

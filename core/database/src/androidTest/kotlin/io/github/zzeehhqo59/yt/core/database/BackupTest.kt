@@ -28,6 +28,11 @@ class BackupTest {
         val error = runCatching { BackupCodec.read(ByteArrayInputStream("""{"format":"other","version":1}""".toByteArray())) }
         assertTrue(error.isFailure)
     }
+    @Test fun deeplyNestedFileRejected() {
+        val bytes = ("[".repeat(50) + "0" + "]".repeat(50)).toByteArray()
+        assertTrue(runCatching { BackupCodec.read(ByteArrayInputStream(bytes)) }.isFailure)
+    }
+
     @Test fun mergePreservesNewerAndIndependentKinds() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext, YtDatabase::class.java).build()
         try {

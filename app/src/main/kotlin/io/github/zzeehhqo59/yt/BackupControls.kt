@@ -17,7 +17,7 @@ fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(vm::export)
     }
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(vm::inspect)
     }
     HorizontalDivider()
@@ -26,7 +26,7 @@ fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) {
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedButton(enabled = loaded && !state.busy, onClick = { export.launch("YT-library-" + System.currentTimeMillis() + ".json") },
         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_export)) }
-    OutlinedButton(enabled = loaded && !state.busy, onClick = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+    OutlinedButton(enabled = loaded && !state.busy, onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_import)) }
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     state.preview?.let { backup ->
