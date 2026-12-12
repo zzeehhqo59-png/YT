@@ -1,0 +1,14 @@
+<resources>
+    <string name="backup_title">สำรองและกู้คืนข้อมูล</string>
+    <string name="backup_privacy">ส่งออกประวัติ ตำแหน่งรับชม รายการที่ชอบ ดูภายหลัง ช่องที่ติดตาม และคำค้นเป็น JSON ที่อ่านได้ ควรเก็บไฟล์ไว้เป็นส่วนตัว ไม่รวมการตั้งค่าธีมหรือไฟล์วิดีโอ</string>
+    <string name="backup_export">ส่งออกข้อมูล</string>
+    <string name="backup_import">นำเข้าข้อมูล</string>
+    <string name="backup_confirm">รวมข้อมูลจากไฟล์นี้หรือไม่?</string>
+    <string name="backup_counts">ประวัติ %1$d · บันทึก %2$d · ช่อง %3$d · คำค้น %4$d</string>
+    <string name="backup_merge">รักษารายการเดิมไว้ หากข้อมูลซ้ำจะใช้รายการที่ใหม่กว่า เก็บคำค้นล่าสุดไม่เกิน 100 รายการ รายการที่เคยลบอาจกลับมาหากอยู่ในไฟล์สำรอง</string>
+    <string name="backup_exported">บันทึกไฟล์สำรองแล้ว</string>
+    <string name="backup_imported">รวมข้อมูลสำรองสำเร็จ</string>
+    <string name="backup_export_failed">ส่งออกไม่สำเร็จ ไฟล์ที่เลือกอาจไม่สมบูรณ์</string>
+    <string name="backup_invalid">ไฟล์ไม่ถูกต้อง ไม่รองรับ หรือมีขนาดเกินกำหนด ยังไม่มีการนำเข้าข้อมูล</string>
+    <string name="backup_import_failed">นำเข้าไม่สำเร็จ ไม่มีการบันทึกข้อมูลบางส่วนลงฐานข้อมูล</string>
+</resources>

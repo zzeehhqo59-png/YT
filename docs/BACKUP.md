@@ -1,0 +1,11 @@
+# Backup and restore — v0.5.1-dev / 5B.1
+
+First data-protection increment: retain Room schema v1 from CI artifact 16594652296 (identity hash c3f5126eea12a44fc74d646fec5d058f). No new DB schema version or migration required yet. Actual playlists, feed cache and subscription groups will introduce additive migrations in a later increment.
+
+You > Backup and restore: export local history/resume, likes/watch later, subscriptions and search history via Android Storage Access Framework. No broad storage permission. JSON format yt-local-library v1, maximum 16 MiB and 20,000 records per file; no credential or stream URLs, no downloaded media or theme settings. File is unencrypted and contains private viewing/search information. Keep it safe. A failed export may leave an incomplete file; no success is reported until stream close succeeds.
+
+Import validates format/version, bounded size/count, types, video IDs and allowed URL schemes/hosts; unexpected artwork URLs are discarded. Preview counts and explicit confirmation. Existing data is not cleared; newest timestamp per natural key wins, equal timestamps retain local record; search history remains capped at 100. Deleted records can reappear if included in a backup. Merge is one Room transaction and serialized with prior writes; reimport does not duplicate keys. Export snapshot is a consistent DB transaction, not the asynchronously combined UI state. Unsupported files or failed merge do not partially alter the database.
+
+Instrumentation tests cover codec roundtrip, invalid file and merge. CI compiles, but does not execute device tests. Device: create history, like, later, subscription, searches; export; remove some entries; import with preview and confirm; verify all data restored and newer progress retained; repeat import; cancel preview; import wrong JSON; reboot app. Verify old 0.5.0 data remains if the signing key permits in-place update.
+
+Signing continuity remains mandatory for future production use. Existing CI debug keys are not guaranteed to match across runners. Do not uninstall valuable data until exported and verified. The new backup screen itself is not present in 0.5.0; if that APK cannot update in place, its data cannot be recovered through this feature without the old signing key. Do not claim otherwise. See SIGNING.md.

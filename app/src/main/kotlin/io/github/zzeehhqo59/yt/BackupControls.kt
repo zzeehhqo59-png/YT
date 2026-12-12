@@ -1,0 +1,52 @@
+package io.github.zzeehhqo59.yt
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+@Composable
+fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(vm::export)
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::inspect)
+    }
+    HorizontalDivider()
+    Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.backup_privacy), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedButton(enabled = loaded && !state.busy, onClick = { export.launch("YT-library-" + System.currentTimeMillis() + ".json") },
+        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_export)) }
+    OutlinedButton(enabled = loaded && !state.busy, onClick = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_import)) }
+    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    state.preview?.let { backup ->
+        AlertDialog(onDismissRequest = vm::dismiss,
+            title = { Text(stringResource(R.string.backup_confirm)) },
+            text = { Column {
+                Text(stringResource(R.string.backup_counts, backup.history.size, backup.saved.size, backup.subscriptions.size, backup.searches.size))
+                Text(stringResource(R.string.backup_merge))
+            } },
+            confirmButton = { TextButton(onClick = vm::confirm) { Text(stringResource(R.string.backup_import)) } },
+            dismissButton = { TextButton(onClick = vm::dismiss) { Text(stringResource(R.string.local_cancel)) } })
+    }
+    state.message?.let { message ->
+        Text(stringResource(when (message) {
+            BackupMessage.EXPORTED -> R.string.backup_exported
+            BackupMessage.IMPORTED -> R.string.backup_imported
+            BackupMessage.EXPORT_FAILED -> R.string.backup_export_failed
+            BackupMessage.INVALID_FILE -> R.string.backup_invalid
+            BackupMessage.IMPORT_FAILED -> R.string.backup_import_failed
+        }), color = if (message in setOf(BackupMessage.EXPORTED, BackupMessage.IMPORTED))
+            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+    }
+}

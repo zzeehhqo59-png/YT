@@ -80,6 +80,7 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}", { diagnosticsOpen = false }, onClearDiagnostics)
                 } else ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange, { diagnosticsOpen = true }) {
                     LibraryMenu(local) { libraryOpen = it.name }
+                    BackupControls(local.loaded)
                 }
             }
         }
