@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">YT</string>
+    <string name="nav_home">หน้าแรก</string>
+    <string name="nav_shorts">Shorts</string>
+    <string name="nav_subscriptions">การติดตาม</string>
+    <string name="nav_profile">คุณ</string>
+    <string name="foundation">รุ่นวางรากฐาน</string>
+</resources>

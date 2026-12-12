@@ -1,0 +1,4 @@
+<resources>
+    <string name="subscriptions_title">Subscriptions</string>
+    <string name="subscriptions_status">Local subscriptions will be enabled after the channel data and database are connected.</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="home_title">หน้าแรก</string>
+    <string name="home_status">ฟีดวิดีโอจะแสดงเมื่อเชื่อมระบบดึงข้อมูลแล้ว ไม่มีวิดีโอจำลอง</string>
+</resources>

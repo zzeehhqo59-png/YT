@@ -1,0 +1,4 @@
+<resources>
+    <string name="subscriptions_title">การติดตาม</string>
+    <string name="subscriptions_status">ระบบติดตามภายในเครื่องจะพร้อมเมื่อเชื่อมข้อมูลช่องและฐานข้อมูล</string>
+</resources>

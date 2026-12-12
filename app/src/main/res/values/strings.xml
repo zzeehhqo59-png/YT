@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">YT</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_shorts">Shorts</string>
+    <string name="nav_subscriptions">Subscriptions</string>
+    <string name="nav_profile">You</string>
+    <string name="foundation">Foundation</string>
+</resources>
