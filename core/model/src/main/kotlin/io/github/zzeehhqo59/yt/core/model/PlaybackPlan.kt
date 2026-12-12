@@ -17,4 +17,4 @@ class PlaybackOption(
     }
 }
 
-class PlaybackPlan(val video: VideoSummary, val options: List<PlaybackOption>)
+class PlaybackPlan(val video: VideoSummary, val options: List<PlaybackOption>, val related: List<VideoSummary> = emptyList())

@@ -23,6 +23,7 @@ dependencies {
     implementation(libs.coroutines.core)
     api(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(project(":designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:diagnostics"))
     implementation(project(":engine:extractor-api"))

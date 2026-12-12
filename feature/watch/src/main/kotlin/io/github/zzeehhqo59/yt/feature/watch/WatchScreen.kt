@@ -16,12 +16,19 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import io.github.zzeehhqo59.yt.core.model.SourceKind
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.designsystem.VideoCard
+import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                 onClose: () -> Unit, onFullscreen: () -> Unit,
-                onQuality: (String) -> Unit, onSpeed: (Float) -> Unit, onRetry: () -> Unit) {
+                onQuality: (String) -> Unit, onSpeed: (Float) -> Unit, onRetry: () -> Unit,
+                onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
     val inset = if (fullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().then(inset)) {
@@ -75,13 +82,25 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
             }
             WatchOptions(state, onQuality, onSpeed)
             if (!fullscreen) {
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     state.video?.let { video ->
-                        Text(video.title, style = MaterialTheme.typography.headlineSmall)
-                        Text(video.channelName, style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        video.viewCount?.let { Text(stringResource(R.string.watch_views, java.text.NumberFormat.getIntegerInstance().format(it))) }
+                        item(key = "metadata") {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(video.title, style = MaterialTheme.typography.headlineSmall)
+                                video.viewCount?.let { Text(stringResource(R.string.watch_views, java.text.NumberFormat.getIntegerInstance().format(it))) }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ChannelAvatar(video.channelAvatarUrl, video.channelName, video.channelUrl?.let { url -> { onChannelOpen(url) } })
+                                    Text(video.channelName, modifier = if (video.channelUrl != null) Modifier.clickable { video.channelUrl?.let(onChannelOpen) } else Modifier,
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                    if (state.related.isNotEmpty()) item(key = "related") {
+                        Text(stringResource(R.string.watch_related), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
+                    }
+                    items(state.related, key = { "related:" + it.id }) { video ->
+                        VideoCard(video, onChannelOpen) { onVideoOpen(video) }
                     }
                 }
             }

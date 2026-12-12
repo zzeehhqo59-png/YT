@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticEvent
 import io.github.zzeehhqo59.yt.core.settings.ThemePreference
 import io.github.zzeehhqo59.yt.feature.home.HomeScreen
+import io.github.zzeehhqo59.yt.feature.home.HomeViewModel
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionsScreen
 import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
@@ -24,11 +26,13 @@ import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 
 @Composable
 fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
-             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel, onVideoOpen: (VideoSummary) -> Unit) {
+             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel, home: HomeViewModel, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val searchState by search.state.collectAsStateWithLifecycle()
+    val homeState by home.state.collectAsStateWithLifecycle()
+    val holder = rememberSaveableStateHolder()
     val destination = Destination.valueOf(selected)
     BackHandler(diagnosticsOpen || searchOpen) {
         if (searchOpen) searchOpen = false else diagnosticsOpen = false
@@ -58,9 +62,11 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (searchOpen) SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry, onVideoOpen)
+            if (searchOpen) holder.SaveableStateProvider("search") { SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry, onVideoOpen, onChannelOpen) }
             else when (destination) {
-                Destination.HOME -> HomeScreen()
+                Destination.HOME -> holder.SaveableStateProvider("home") {
+                    HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, onVideoOpen, onChannelOpen)
+                }
                 Destination.SHORTS -> ShortsScreen()
                 Destination.SUBSCRIPTIONS -> SubscriptionsScreen()
                 Destination.PROFILE -> if (diagnosticsOpen) {

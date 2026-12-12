@@ -1,6 +1,7 @@
 package io.github.zzeehhqo59.yt
 
 import android.os.Bundle
+import io.github.zzeehhqo59.yt.feature.home.HomeViewModel
 import io.github.zzeehhqo59.yt.feature.search.SearchRepository
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import androidx.activity.ComponentActivity
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
             val search = viewModel<SearchViewModel> {
                 SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics)
             }
+            val home = viewModel<HomeViewModel> { HomeViewModel(AppGraph.extractor, vm.diagnostics) }
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
             val dark = when (state.theme) {
@@ -34,9 +36,9 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.DARK -> true
             }
             YtTheme(dark) {
-                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search) { video ->
-                    startActivity(WatchActivity.intent(this@MainActivity, video.id))
-                }
+                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home,
+                    { video -> startActivity(WatchActivity.intent(this@MainActivity, video.id)) },
+                    { url -> startActivity(ChannelActivity.intent(this@MainActivity, url)) })
             }
         }
     }

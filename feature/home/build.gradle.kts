@@ -20,4 +20,11 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(project(":designsystem"))
+    implementation(project(":core:model"))
+    implementation(project(":core:diagnostics"))
+    implementation(project(":engine:extractor-api"))
+    implementation(libs.lifecycle.viewmodel.ktx)
+    implementation(libs.coroutines.core)
+    implementation(libs.coil.compose)
+    testImplementation(libs.junit)
 }
