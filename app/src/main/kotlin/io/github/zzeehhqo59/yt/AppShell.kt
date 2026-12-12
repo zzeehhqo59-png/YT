@@ -1,6 +1,9 @@
 package io.github.zzeehhqo59.yt
 
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.zzeehhqo59.yt.feature.search.SearchScreen
+import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,11 +23,15 @@ import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 
 @Composable
 fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
-             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit) {
+             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val searchState by search.state.collectAsStateWithLifecycle()
     val destination = Destination.valueOf(selected)
-    BackHandler(diagnosticsOpen) { diagnosticsOpen = false }
+    BackHandler(diagnosticsOpen || searchOpen) {
+        if (searchOpen) searchOpen = false else diagnosticsOpen = false
+    }
     Scaffold(
         topBar = {
             Surface {
@@ -34,8 +41,10 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
-                    Text(stringResource(R.string.foundation), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { searchOpen = !searchOpen }) {
+                        Icon(painterResource(if (searchOpen) R.drawable.nav_back else R.drawable.nav_search),
+                            contentDescription = stringResource(if (searchOpen) R.string.close_search else R.string.open_search))
+                    }
                 }
             }
         },
@@ -43,16 +52,18 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             YtBottomBar(destination) {
                 selected = it.name
                 diagnosticsOpen = false
+                searchOpen = false
             }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (destination) {
+            if (searchOpen) SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry)
+            else when (destination) {
                 Destination.HOME -> HomeScreen()
                 Destination.SHORTS -> ShortsScreen()
                 Destination.SUBSCRIPTIONS -> SubscriptionsScreen()
                 Destination.PROFILE -> if (diagnosticsOpen) {
-                    DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME}", { diagnosticsOpen = false }, onClearDiagnostics)
+                    DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}", { diagnosticsOpen = false }, onClearDiagnostics)
                 } else ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange) { diagnosticsOpen = true }
             }
         }

@@ -6,7 +6,10 @@ data class VideoSummary(
     val title: String,
     val channelName: String,
     val thumbnailUrl: String?,
-    val durationSeconds: Long?
+    val durationSeconds: Long?,
+    val viewCount: Long? = null,
+    val isShort: Boolean = false,
+    val publishedLabel: String? = null
 )
 
 data class VideoPage(val items: List<VideoSummary>, val continuation: String?)

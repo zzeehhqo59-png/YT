@@ -11,12 +11,14 @@ enum class ErrorCode(val id: String) {
     SETTINGS_WRITE("YT-APP-002"),
     NETWORK("YT-NET-001"),
     EXTRACTION("YT-EXT-001"),
+    RATE_LIMITED("YT-NET-002"),
+    EXPIRED_PAGE("YT-EXT-002"),
     PLAYBACK("YT-PLY-001"),
     DATABASE("YT-DB-001")
 }
 
 // Only allow predefined operations. Never log request URLs, tokens or user content.
-enum class Operation { READ_THEME, WRITE_THEME, SEARCH, VIDEO_DETAILS, PLAY, LOAD_HISTORY }
+enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, VIDEO_DETAILS, PLAY, LOAD_HISTORY }
 
 data class DiagnosticEvent(
     val code: ErrorCode,
@@ -31,9 +33,10 @@ class DiagnosticStore(private val capacity: Int = 100) {
     private val mutableEvents = MutableStateFlow<List<DiagnosticEvent>>(emptyList())
     val events: StateFlow<List<DiagnosticEvent>> = mutableEvents.asStateFlow()
 
-    fun report(code: ErrorCode, operation: Operation) {
+    fun report(code: ErrorCode, operation: Operation): DiagnosticEvent {
         val event = DiagnosticEvent(code, operation, UUID.randomUUID().toString(), System.currentTimeMillis())
         mutableEvents.update { (listOf(event) + it).take(capacity) }
+        return event
     }
 
     fun clear() { mutableEvents.value = emptyList() }

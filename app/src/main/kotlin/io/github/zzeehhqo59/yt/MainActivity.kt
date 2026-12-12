@@ -1,6 +1,9 @@
 package io.github.zzeehhqo59.yt
 
 import android.os.Bundle
+import io.github.zzeehhqo59.yt.engine.extractor_newpipe.NewPipeAdapter
+import io.github.zzeehhqo59.yt.feature.search.SearchRepository
+import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,6 +25,9 @@ class MainActivity : ComponentActivity() {
                 val diagnostics = DiagnosticStore()
                 SettingsViewModel(ThemePreferences(applicationContext, diagnostics), diagnostics)
             }
+            val search = viewModel<SearchViewModel> {
+                SearchViewModel(SearchRepository(NewPipeAdapter(BuildConfig.EXTRACTOR_VERSION)), vm.diagnostics)
+            }
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
             val dark = when (state.theme) {
@@ -30,7 +36,7 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.DARK -> true
             }
             YtTheme(dark) {
-                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear)
+                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search)
             }
         }
     }

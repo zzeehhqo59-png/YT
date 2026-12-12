@@ -3,9 +3,15 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { google(); mavenCentral() }
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io") {
+            content { includeGroupByRegex("com[.]github[.](teamnewpipe|TeamNewPipe)([.].*)?") }
+        }
+    }
 }
 rootProject.name = "YT"
 include(":app", ":designsystem", ":core:diagnostics", ":core:settings", ":core:model")
-include(":engine:extractor-api")
-include(":feature:home", ":feature:shorts", ":feature:subscriptions", ":feature:profile")
+include(":engine:extractor-api", ":engine:extractor-newpipe")
+include(":feature:home", ":feature:shorts", ":feature:subscriptions", ":feature:profile", ":feature:search")

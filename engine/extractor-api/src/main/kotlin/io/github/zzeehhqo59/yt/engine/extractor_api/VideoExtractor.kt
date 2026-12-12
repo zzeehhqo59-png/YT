@@ -5,7 +5,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 
 /**
  * Initial contract. Implementations must keep upstream types and pagination tokens opaque.
- * No implementation is registered until a real provider has been validated.
+ * Continuations are opaque, provider-owned and valid only within the current session.
  */
 interface VideoExtractor {
     val providerVersion: String
