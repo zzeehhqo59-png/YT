@@ -1,46 +1,120 @@
 package io.github.zzeehhqo59.yt
 
 import androidx.activity.compose.BackHandler
-import io.github.zzeehhqo59.yt.core.model.VideoSummary
-import io.github.zzeehhqo59.yt.core.database.LocalLibrary
-import io.github.zzeehhqo59.yt.core.database.LibrarySection
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.zzeehhqo59.yt.feature.search.SearchScreen
-import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.zzeehhqo59.yt.core.database.*
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticEvent
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.core.settings.ThemePreference
-import io.github.zzeehhqo59.yt.feature.home.HomeScreen
-import io.github.zzeehhqo59.yt.feature.home.HomeViewModel
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
-import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionsScreen
-import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
+import io.github.zzeehhqo59.yt.feature.home.*
 import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
+import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
+import io.github.zzeehhqo59.yt.feature.search.SearchScreen
+import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
+import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
+import io.github.zzeehhqo59.yt.feature.watch.MiniPlayer
+import io.github.zzeehhqo59.yt.feature.watch.WatchScreen
+import io.github.zzeehhqo59.yt.feature.watch.WatchState
+import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
 
 @Composable
-fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
-             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel, home: HomeViewModel, library: LocalLibrary, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
+internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
+                      onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit,
+                      search: SearchViewModel, home: HomeViewModel, channel: ChannelViewModel,
+                      library: LocalLibrary, watch: WatchViewModel, playback: WatchState,
+                      onWindowMode: (PlaybackPresentation) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    val searchState by search.state.collectAsStateWithLifecycle()
     var libraryOpen by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistsOpen by rememberSaveable { mutableStateOf(false) }
+    var playlistTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var channelStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var presentation by rememberSaveable { mutableStateOf(PlaybackPresentation.MINI.name) }
+    val mode = PlaybackPresentation.valueOf(presentation).effective(playback.activeId)
     val local by library.state.collectAsStateWithLifecycle()
+    val searchState by search.state.collectAsStateWithLifecycle()
     val homeState by home.state.collectAsStateWithLifecycle()
+    val header by channel.header.collectAsStateWithLifecycle()
+    val feed by channel.feed.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
     val destination = Destination.valueOf(selected)
-    BackHandler(diagnosticsOpen || searchOpen || libraryOpen != null) {
-        if (searchOpen) searchOpen = false else if (libraryOpen != null) libraryOpen = null else diagnosticsOpen = false
+    val channelUrl = channelStack.lastOrNull()
+
+    fun clearChannels() {
+        channelStack.forEach { holder.removeState("channel:" + it) }
+        channelStack = arrayListOf()
     }
+    fun backChannel() {
+        channelStack.lastOrNull()?.let { holder.removeState("channel:" + it) }
+        channelStack = ArrayList(channelStack.dropLast(1))
+    }
+    fun openChannel(url: String) {
+        if (!validChannel(url)) return
+        presentation = PlaybackPresentation.MINI.name
+        if (channelStack.lastOrNull() == url) return
+        val existing = channelStack.indexOf(url)
+        if (existing >= 0) {
+            channelStack.drop(existing + 1).forEach { holder.removeState("channel:" + it) }
+            channelStack = ArrayList(channelStack.take(existing + 1))
+        } else {
+            val next = channelStack + url
+            next.dropLast(8).forEach { holder.removeState("channel:" + it) }
+            channelStack = ArrayList(next.takeLast(8))
+        }
+    }
+    fun openVideo(video: VideoSummary) {
+        watch.open(video.id)
+        if (mode != PlaybackPresentation.FULLSCREEN) presentation = PlaybackPresentation.WATCH.name
+    }
+    fun closePlaylists() {
+        holder.removeState("playlists:" + (playlistTarget ?: "all"))
+        playlistsOpen = false
+        playlistTarget = null
+    }
+    fun openPlaylists(id: String?) {
+        playlistTarget = id
+        playlistsOpen = true
+    }
+    fun back() {
+        when {
+            mode != PlaybackPresentation.MINI -> presentation = mode.back().name
+            channelUrl != null -> backChannel()
+            searchOpen -> searchOpen = false
+            playlistsOpen -> closePlaylists()
+            libraryOpen != null -> libraryOpen = null
+            diagnosticsOpen -> diagnosticsOpen = false
+            settingsOpen -> settingsOpen = false
+        }
+    }
+
+    LaunchedEffect(mode) { onWindowMode(mode) }
+    BackHandler(mode != PlaybackPresentation.MINI || channelUrl != null || searchOpen ||
+        playlistsOpen || libraryOpen != null || diagnosticsOpen || settingsOpen) { back() }
+
+    if (mode != PlaybackPresentation.MINI) {
+        WatchScreen(playback, watch.player, mode == PlaybackPresentation.FULLSCREEN,
+            onClose = { presentation = mode.back().name },
+            onFullscreen = { presentation = if (mode == PlaybackPresentation.FULLSCREEN)
+                PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
+            onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
+            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel) { video ->
+            WatchActions(video, local, library)
+        }
+        return
+    }
+
     Scaffold(
         topBar = {
             Surface {
@@ -50,39 +124,88 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { searchOpen = !searchOpen }) {
-                        Icon(painterResource(if (searchOpen) R.drawable.nav_back else R.drawable.nav_search),
-                            contentDescription = stringResource(if (searchOpen) R.string.close_search else R.string.open_search))
+                    IconButton(onClick = {
+                        if (channelUrl != null) { clearChannels(); searchOpen = true }
+                        else searchOpen = !searchOpen
+                    }) {
+                        val showBack = searchOpen && channelUrl == null
+                        Icon(painterResource(if (showBack) R.drawable.nav_back else R.drawable.nav_search),
+                            contentDescription = stringResource(if (showBack) R.string.close_search else R.string.open_search))
                     }
                 }
             }
         },
         bottomBar = {
-            YtBottomBar(destination) {
-                selected = it.name
-                diagnosticsOpen = false
-                libraryOpen = null
-                searchOpen = false
+            Column {
+                if (playback.activeId != null) MiniPlayer(playback, watch.player,
+                    expand = { presentation = PlaybackPresentation.WATCH.name },
+                    toggle = watch::togglePlayback,
+                    close = { watch.close(); presentation = PlaybackPresentation.MINI.name })
+                YtBottomBar(destination) {
+                    selected = it.name
+                    diagnosticsOpen = false
+                    settingsOpen = false
+                    libraryOpen = null
+                    closePlaylists()
+                    clearChannels()
+                    searchOpen = false
+                }
             }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (searchOpen) holder.SaveableStateProvider("search") { SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry, onVideoOpen, onChannelOpen, local.searches.map { it.query }, library::removeSearch, library::clearSearches) }
-            else when (destination) {
+            if (channelUrl != null) {
+                LaunchedEffect(channelUrl) { channel.open(channelUrl) }
+                holder.SaveableStateProvider("channel:" + channelUrl) {
+                    val currentHeader = if (header.url == channelUrl) header else ChannelHeaderState(loading = true)
+                    ChannelScreen(currentHeader, feed, ::backChannel, channel::reload, channel::refresh,
+                        channel::more, channel::retry, ::openVideo, ::openChannel) { info ->
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            LibraryStatus(local, library)
+                            val subscribed = local.subscribed(info.id)
+                            Button(enabled = local.loaded, onClick = { library.setSubscription(info, channelUrl, !subscribed) },
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(if (subscribed) R.string.local_subscribed else R.string.local_subscribe))
+                            }
+                        }
+                    }
+                }
+            } else if (searchOpen) holder.SaveableStateProvider("search") {
+                SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry,
+                    ::openVideo, ::openChannel, local.searches.map { it.query }, library::removeSearch, library::clearSearches)
+            } else when (destination) {
                 Destination.HOME -> holder.SaveableStateProvider("home") {
-                    HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, onVideoOpen, onChannelOpen)
+                    HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel)
                 }
                 Destination.SHORTS -> ShortsScreen()
-                Destination.SUBSCRIPTIONS -> SubscriptionLibrary(local, library, onChannelOpen)
-                Destination.PROFILE -> if (libraryOpen != null) {
-                    LibraryScreen(LibrarySection.valueOf(requireNotNull(libraryOpen)), local, library, { libraryOpen = null }, onVideoOpen, onChannelOpen)
-                } else if (diagnosticsOpen) {
-                    DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}", { diagnosticsOpen = false }, onClearDiagnostics)
-                } else ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange, { diagnosticsOpen = true }) {
-                    LibraryMenu(local) { libraryOpen = it.name }
-                    BackupControls(local.loaded)
+                Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
+                    SubscriptionLibrary(local, library, ::openChannel)
+                }
+                Destination.PROFILE -> when {
+                    playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {
+                        PlaylistScreen(local, library, ::closePlaylists, ::openVideo, ::openChannel, playlistTarget)
+                    }
+                    libraryOpen != null -> holder.SaveableStateProvider("library:" + libraryOpen) {
+                        LibraryScreen(LibrarySection.valueOf(requireNotNull(libraryOpen)), local, library,
+                            { libraryOpen = null }, ::openVideo, ::openChannel)
+                    }
+                    diagnosticsOpen -> DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}",
+                        { diagnosticsOpen = false }, onClearDiagnostics)
+                    settingsOpen -> holder.SaveableStateProvider("settings") {
+                        ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
+                            { diagnosticsOpen = true }, { settingsOpen = false }) { BackupControls(local.loaded) }
+                    }
+                    else -> holder.SaveableStateProvider("you") {
+                        YouScreen(local, library, { settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo)
+                    }
                 }
             }
         }
     }
 }
+
+private fun validChannel(url: String): Boolean = runCatching {
+    val uri = java.net.URI(url)
+    uri.scheme == "https" && uri.userInfo == null && uri.port in listOf(-1, 443) &&
+        uri.host in setOf("www.youtube.com", "youtube.com", "m.youtube.com")
+}.getOrDefault(false)

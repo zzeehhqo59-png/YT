@@ -12,4 +12,5 @@
     <string name="profile_clear">ล้างบันทึก</string>
     <string name="profile_back">ย้อนกลับ</string>
     <string name="profile_settings_error">บันทึกรูปแบบการแสดงผลไม่สำเร็จ ดูรายละเอียดในการวินิจฉัย</string>
+    <string name="profile_settings">การตั้งค่า</string>
 </resources>

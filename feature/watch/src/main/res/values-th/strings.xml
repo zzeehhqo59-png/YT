@@ -15,4 +15,9 @@
     <string name="watch_auto">อัตโนมัติ</string>
     <string name="watch_quality">ความละเอียด</string>
     <string name="watch_speed">ความเร็ว</string>
+    <string name="watch_minimize">ย่อหน้าต่าง</string>
+    <string name="watch_expand">ขยายวิดีโอ</string>
+    <string name="watch_pause">หยุดชั่วคราว</string>
+    <string name="watch_play">เล่น</string>
+    <string name="watch_close">ปิดวิดีโอ</string>
 </resources>

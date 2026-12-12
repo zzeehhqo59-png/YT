@@ -1,0 +1,7 @@
+<resources>
+    <string name="you_title">Your YT</string>
+    <string name="you_local">Personal library · stored on this device</string>
+    <string name="you_settings">Settings</string>
+    <string name="you_view_all">View all</string>
+    <string name="you_empty_history">Videos you watch will appear here.</string>
+</resources>
