@@ -2,6 +2,7 @@ package io.github.zzeehhqo59.yt
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -63,6 +64,12 @@ class WatchActivity : ComponentActivity() {
     }
 
     private fun applyFullscreen(enabled: Boolean) {
+        // Lock only the watch activity. The ViewModel and rememberSaveable retain playback
+        // and fullscreen state if Android recreates this activity for the orientation change.
+        val orientation = if (enabled) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (requestedOrientation != orientation) requestedOrientation = orientation
+
         val insets = WindowCompat.getInsetsController(window, window.decorView)
         insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (enabled) insets.hide(WindowInsetsCompat.Type.systemBars())
