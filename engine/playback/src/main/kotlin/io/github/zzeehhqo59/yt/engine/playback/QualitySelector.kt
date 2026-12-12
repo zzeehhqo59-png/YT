@@ -19,6 +19,8 @@ object QualitySelector {
         val fixed = options.filter { !adaptive(it) && it.height != null }
         if (requestedHeight != null) {
             fixed.firstOrNull { it.height == requestedHeight }?.let { return it }
+            // Manifest tracks may provide the requested resolution even when direct streams do not.
+            if (manifest != null) return manifest
         }
         val limit = requestedHeight ?: 720
         return fixed.filter { requireNotNull(it.height) <= limit }.maxByOrNull { requireNotNull(it.height) }

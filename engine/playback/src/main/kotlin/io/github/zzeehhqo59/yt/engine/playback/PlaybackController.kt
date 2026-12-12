@@ -28,7 +28,7 @@ class PlaybackController(context: Context) {
         val height = if (QualitySelector.adaptive(option)) preferredHeight else null
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
-            .setForceHighestSupportedBitrate(false)
+            .setForceHighestSupportedBitrate(height != null)
             .setForceLowestBitrate(false)
             .build()
         exo.setMediaSource(sources.create(option), if (positionMs > 0) positionMs else C.TIME_UNSET)

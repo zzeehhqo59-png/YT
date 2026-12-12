@@ -59,12 +59,12 @@ internal fun WatchSettingsDialog(state: WatchState, player: Player, close: () ->
                             stringResource(R.string.watch_auto_fixed), style = MaterialTheme.typography.bodySmall)
                     }
                     1 -> {
-                        QualityRadio(stringResource(R.string.watch_auto), state.preferredHeight == null) { quality(null); close() }
+                        QualityRadio(stringResource(R.string.watch_auto), state.preferredHeight == null) { if (canSelect) { quality(null); close() } }
                         if (state.preferredHeight != null && state.preferredHeight !in heights) Text(
                             stringResource(R.string.watch_quality_fallback, preferredLabel), Modifier.padding(vertical = 6.dp),
                             style = MaterialTheme.typography.bodySmall)
                         heights.forEach { height ->
-                            QualityRadio("${height}p", state.preferredHeight == height) { quality(height); close() }
+                            QualityRadio("${height}p", state.preferredHeight == height) { if (canSelect) { quality(height); close() } }
                         }
                         Text(stringResource(R.string.watch_quality_remember), Modifier.padding(top = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

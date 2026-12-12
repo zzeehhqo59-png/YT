@@ -25,6 +25,10 @@ class QualitySelectorTest {
         assertEquals(720, QualitySelector.choose(listOf(p(720), p(1080)), preferred)?.height)
         assertEquals(480, QualitySelector.choose(options, preferred)?.height)
     }
+    @Test fun manifestCanSupplyMissingManualHeight() {
+        assertSame(dash, QualitySelector.choose(listOf(p(360), p(720), dash), 480))
+        assertEquals(360, QualitySelector.choose(listOf(p(360), p(720), dash), 480, allowAdaptive = false)?.height)
+    }
     @Test fun manifestOnlyAndEmpty() {
         assertSame(hls, QualitySelector.choose(listOf(hls), 480))
         assertNull(QualitySelector.choose(listOf(hls), allowAdaptive = false))

@@ -80,7 +80,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 resolve(resumePosition, play = player.playWhenReady, refresh = true)
             } else if (status == 429) {
                 fail(WatchFailure.LIMITED, ErrorCode.RATE_LIMITED, Operation.PLAY)
-            } else if (!tryAdaptiveFallback(resumePosition, player.playWhenReady || pendingPlay)) {
+            } else if (!tryAdaptiveFallback(resumePosition, player.playWhenReady)) {
                 fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
             }
         }
@@ -189,7 +189,9 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         if (adaptiveFallback) return false
         val current = options.firstOrNull { it.id == mutable.value.selectedId } ?: return false
         if (!QualitySelector.adaptive(current)) return false
-        val fallback = QualitySelector.choose(options, preferredHeight, allowAdaptive = false) ?: return false
+        val fallback = QualitySelector.choose(options, preferredHeight, allowAdaptive = false)
+            ?: options.firstOrNull { QualitySelector.adaptive(it) && it.id != current.id }
+            ?: return false
         adaptiveFallback = true
         diagnostics.report(ErrorCode.PLAYBACK, Operation.PLAY)
         prepare(fallback, position, play)
@@ -225,6 +227,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 mutable.update { it.copy(video = plan.video, related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) }) }
                 val chosen = QualitySelector.choose(options, preferredHeight, allowAdaptive = !adaptiveFallback)
+                    ?: QualitySelector.choose(options, preferredHeight)
                 if (chosen == null) {
                     fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)
                 } else prepare(chosen, startPosition, pendingPlay)
