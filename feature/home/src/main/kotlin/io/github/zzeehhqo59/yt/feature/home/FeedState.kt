@@ -11,11 +11,12 @@ data class FeedState(
     val loadingMore: Boolean = false,
     val loaded: Boolean = false,
     val autoLoadAllowed: Boolean = true,
-    val error: FeedError? = null
+    val error: FeedError? = null,
+    val fromDisk: Boolean = false
 ) {
     fun append(page: io.github.zzeehhqo59.yt.core.model.VideoPage): FeedState =
         copy(items = (items + page.items).distinctBy { it.id }.take(300),
             next = page.continuation?.takeUnless { it == next || (items + page.items).distinctBy { video -> video.id }.size >= 300 },
             autoLoadAllowed = page.items.any { candidate -> items.none { it.id == candidate.id } },
-            loading = false, loadingMore = false, loaded = true, error = null)
+            loading = false, loadingMore = false, loaded = true, error = null, fromDisk = false)
 }

@@ -1,0 +1,8 @@
+<resources>
+    <string name="cache_title">พื้นที่เก็บฟีดหน้าแรก</string>
+    <string name="cache_description">เก็บข้อมูลรายการวิดีโอหน้าแรกไว้สูงสุด 7 วัน ไม่ใช่การดาวน์โหลดวิดีโอไว้เล่นออฟไลน์</string>
+    <string name="cache_clear">ล้างแคชฟีดหน้าแรก</string>
+    <string name="cache_confirm">ลบฟีดหน้าแรกที่เก็บไว้หรือไม่? ประวัติ เพลย์ลิสต์ การติดตาม และวิดีโอที่บันทึกจะยังอยู่ หน้าแรกจะโหลดข้อมูลใหม่เมื่อเปิดอีกครั้ง</string>
+    <string name="cache_cleared">ล้างแคชฟีดหน้าแรกแล้ว</string>
+    <string name="cache_failed">ล้างแคชไม่สำเร็จ กรุณาลองใหม่</string>
+</resources>

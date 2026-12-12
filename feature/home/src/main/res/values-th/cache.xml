@@ -1,0 +1,4 @@
+<resources>
+    <string name="feed_cache_refreshing">แสดงฟีดที่เก็บไว้ · กำลังอัปเดต</string>
+    <string name="feed_cache_saved">แสดงฟีดที่เก็บไว้ · อาจไม่ใช่ข้อมูลล่าสุด</string>
+</resources>

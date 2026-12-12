@@ -1,0 +1,8 @@
+<resources>
+    <string name="cache_title">Home feed storage</string>
+    <string name="cache_description">Stores recent home feed metadata for up to 7 days. Does not save videos for offline playback.</string>
+    <string name="cache_clear">Clear home feed cache</string>
+    <string name="cache_confirm">Remove saved home feed lists? Your history, playlists, subscriptions and saved videos are kept. The next visit reloads the feed.</string>
+    <string name="cache_cleared">Home feed cache cleared.</string>
+    <string name="cache_failed">Could not clear the cache. Try again.</string>
+</resources>
