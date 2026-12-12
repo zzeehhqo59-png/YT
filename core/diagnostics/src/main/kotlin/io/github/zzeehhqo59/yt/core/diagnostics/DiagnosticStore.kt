@@ -14,11 +14,13 @@ enum class ErrorCode(val id: String) {
     RATE_LIMITED("YT-NET-002"),
     EXPIRED_PAGE("YT-EXT-002"),
     PLAYBACK("YT-PLY-001"),
+    NO_PLAYABLE_STREAM("YT-PLY-002"),
+    STREAM_REFRESH("YT-PLY-003"),
     DATABASE("YT-DB-001")
 }
 
 // Only allow predefined operations. Never log request URLs, tokens or user content.
-enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, VIDEO_DETAILS, PLAY, LOAD_HISTORY }
+enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, VIDEO_DETAILS, RESOLVE_STREAM, REFRESH_STREAM, PLAY, LOAD_HISTORY }
 
 data class DiagnosticEvent(
     val code: ErrorCode,

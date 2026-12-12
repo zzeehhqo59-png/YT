@@ -1,6 +1,7 @@
 package io.github.zzeehhqo59.yt
 
 import androidx.activity.compose.BackHandler
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
@@ -23,7 +24,7 @@ import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 
 @Composable
 fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
-             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel) {
+             onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit, search: SearchViewModel, onVideoOpen: (VideoSummary) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -57,7 +58,7 @@ fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (searchOpen) SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry)
+            if (searchOpen) SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry, onVideoOpen)
             else when (destination) {
                 Destination.HOME -> HomeScreen()
                 Destination.SHORTS -> ShortsScreen()

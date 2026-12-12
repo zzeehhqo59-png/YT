@@ -1,7 +1,6 @@
 package io.github.zzeehhqo59.yt
 
 import android.os.Bundle
-import io.github.zzeehhqo59.yt.engine.extractor_newpipe.NewPipeAdapter
 import io.github.zzeehhqo59.yt.feature.search.SearchRepository
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import androidx.activity.ComponentActivity
@@ -11,7 +10,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
 import io.github.zzeehhqo59.yt.core.settings.ThemePreference
 import io.github.zzeehhqo59.yt.core.settings.ThemePreferences
 import io.github.zzeehhqo59.yt.designsystem.YtTheme
@@ -22,11 +20,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val vm = viewModel<SettingsViewModel> {
-                val diagnostics = DiagnosticStore()
+                val diagnostics = AppGraph.diagnostics
                 SettingsViewModel(ThemePreferences(applicationContext, diagnostics), diagnostics)
             }
             val search = viewModel<SearchViewModel> {
-                SearchViewModel(SearchRepository(NewPipeAdapter(BuildConfig.EXTRACTOR_VERSION)), vm.diagnostics)
+                SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics)
             }
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
@@ -36,7 +34,9 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.DARK -> true
             }
             YtTheme(dark) {
-                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search)
+                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search) { video ->
+                    startActivity(WatchActivity.intent(this@MainActivity, video.id))
+                }
             }
         }
     }
