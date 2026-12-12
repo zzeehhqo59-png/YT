@@ -33,7 +33,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().then(inset)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onClose) { Text(stringResource(R.string.watch_back)) }
+                TextButton(onClick = onClose) { Text(stringResource(if (fullscreen) R.string.watch_exit_full else R.string.watch_minimize)) }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onFullscreen) {
                     Text(stringResource(if (fullscreen) R.string.watch_exit_full else R.string.watch_full))

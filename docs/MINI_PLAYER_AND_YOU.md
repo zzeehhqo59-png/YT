@@ -1,0 +1,8 @@
+# You dashboard and in-app mini player (v0.5.2 candidate)
+
+User requested a simpler You tab and mini player before proceeding. The playlist candidate is still unmerged and versionCode stays 8.
+
+- You dashboard: no account, settings gear, latest eight history items with thumbnails and progress, Watch later / Liked shortcuts, four playlist previews and View all. Theme, backup/restore and diagnostics moved under Settings. Existing data and actions remain available.
+- One activity-scoped WatchViewModel and one ExoPlayer. Watch and Channel screens now live in the MainActivity navigation shell; retired separate activities. One visible PlayerView at a time. MiniPlayer is a live video surface above bottom navigation, with title, play/pause (retry on failure), progress, expand and close. Minimize/back does not call open/resolve or replace the media source. Selecting another video replaces the current session. Close saves history and cancels resolution. Foreground-only: onStop pauses; configuration changes retain the player, not a new extraction. PiP, background audio, floating drag/resize and playlist autoplay are separate future work.
+- Fullscreen locks landscape, back returns portrait watch, then mini. Home/search/library saved scroll state retained through watch presentation; channel navigation capped at eight entries. Process death discards active player; history can restore a checkpoint on reopening.
+- Tests: JVM presentation/back policy plus existing CI; actual surface handoff, playback continuity, orientation, back, audio-focus/background pause, and migration require device acceptance. No signed APK until validation and production signing workflow run.

@@ -30,8 +30,8 @@ internal fun PlaylistMenu(snapshot: LibrarySnapshot, open: () -> Unit) {
 
 @Composable
 internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, close: () -> Unit,
-                           open: (VideoSummary) -> Unit, channel: (String) -> Unit) {
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, initialSelection: String? = null) {
+    var selected by rememberSaveable { mutableStateOf(initialSelection) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }

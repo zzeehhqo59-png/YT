@@ -16,13 +16,13 @@ import io.github.zzeehhqo59.yt.core.settings.ThemePreference
 
 @Composable
 fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
-                  onThemeChange: (ThemePreference) -> Unit, onDiagnostics: () -> Unit, libraryContent: @Composable () -> Unit = {}) {
+                  onThemeChange: (ThemePreference) -> Unit, onDiagnostics: () -> Unit, onBack: () -> Unit, libraryContent: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.profile_title), style = MaterialTheme.typography.headlineMedium)
-        Text(stringResource(R.string.profile_local), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        libraryContent()
-        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text(stringResource(R.string.profile_back)) }
+            Text(stringResource(R.string.profile_settings), style = MaterialTheme.typography.headlineSmall)
+        }
         Text(stringResource(R.string.profile_theme), style = MaterialTheme.typography.titleMedium)
         Column(Modifier.selectableGroup()) {
             ThemePreference.entries.forEach { option ->
@@ -42,6 +42,8 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
             }
         }
         if (saveFailed) Text(stringResource(R.string.profile_settings_error), color = MaterialTheme.colorScheme.error)
+        HorizontalDivider()
+        libraryContent()
         HorizontalDivider()
         OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.profile_diag))

@@ -19,7 +19,7 @@ fun ChannelScreen(header: ChannelHeaderState, feed: FeedState, close: () -> Unit
                   refresh: () -> Unit, more: () -> Unit, retry: () -> Unit, open: (VideoSummary) -> Unit,
                   channel: (String) -> Unit, subscriptionAction: @Composable (ChannelSummary) -> Unit = {}) {
     val list = rememberLazyListState()
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = close) { Text(stringResource(R.string.channel_back)) }
             Text(header.channel?.name ?: stringResource(R.string.channel_title), style = MaterialTheme.typography.titleMedium)

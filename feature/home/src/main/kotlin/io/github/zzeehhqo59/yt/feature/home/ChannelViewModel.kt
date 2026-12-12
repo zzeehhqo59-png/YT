@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class ChannelHeaderState(val channel: ChannelSummary? = null, val loading: Boolean = false, val error: String? = null)
+data class ChannelHeaderState(val channel: ChannelSummary? = null, val loading: Boolean = false, val error: String? = null, val url: String? = null)
 
 class ChannelViewModel(private val provider: ChannelProvider, private val diagnostics: DiagnosticStore) : ViewModel() {
     private val controller = FeedController(viewModelScope, diagnostics, Operation.CHANNEL_UPLOADS) { id, token ->
@@ -34,11 +34,11 @@ class ChannelViewModel(private val provider: ChannelProvider, private val diagno
         val target = url ?: return
         job?.cancel()
         controller.clear()
-        mutable.value = ChannelHeaderState(loading = true)
+        mutable.value = ChannelHeaderState(loading = true, url = target)
         job = viewModelScope.launch {
             try {
                 val info = provider.channel(target)
-                mutable.value = ChannelHeaderState(channel = info)
+                mutable.value = ChannelHeaderState(channel = info, url = target)
                 if (info.hasVideos) controller.open(info.id)
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
@@ -49,7 +49,7 @@ class ChannelViewModel(private val provider: ChannelProvider, private val diagno
                     else -> ErrorCode.EXTRACTION
                 }
                 val event = diagnostics.report(code, Operation.CHANNEL_DETAILS)
-                mutable.value = ChannelHeaderState(error = event.code.id + " · " + event.traceId.take(8))
+                mutable.value = ChannelHeaderState(error = event.code.id + " · " + event.traceId.take(8), url = target)
             }
         }
     }

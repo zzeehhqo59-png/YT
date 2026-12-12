@@ -12,4 +12,5 @@
     <string name="profile_clear">Clear records</string>
     <string name="profile_back">Back</string>
     <string name="profile_settings_error">Could not save appearance. See diagnostics.</string>
+    <string name="profile_settings">Settings</string>
 </resources>

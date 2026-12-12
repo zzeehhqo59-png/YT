@@ -55,4 +55,5 @@ dependencies {
     implementation(project(":feature:shorts"))
     implementation(project(":feature:subscriptions"))
     implementation(project(":feature:profile"))
+    testImplementation(libs.junit)
 }

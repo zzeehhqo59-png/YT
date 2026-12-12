@@ -8,6 +8,7 @@ enum class WatchFailure { NETWORK, LIMITED, EXTRACTOR, NO_STREAM, PLAYBACK }
 data class WatchError(val kind: WatchFailure, val code: String, val traceId: String)
 data class QualityChoice(val id: String, val height: Int?, val kind: SourceKind)
 data class WatchState(
+    val activeId: String? = null,
     val video: VideoSummary? = null,
     val phase: WatchPhase = WatchPhase.RESOLVING,
     val choices: List<QualityChoice> = emptyList(),
@@ -15,5 +16,6 @@ data class WatchState(
     val speed: Float = 1f,
     val error: WatchError? = null,
     val playing: Boolean = false,
+    val playRequested: Boolean = false,
     val related: List<VideoSummary> = emptyList()
 )

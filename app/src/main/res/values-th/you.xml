@@ -1,0 +1,7 @@
+<resources>
+    <string name="you_title">YT ของคุณ</string>
+    <string name="you_local">คลังส่วนตัว · เก็บไว้ในเครื่อง</string>
+    <string name="you_settings">การตั้งค่า</string>
+    <string name="you_view_all">ดูทั้งหมด</string>
+    <string name="you_empty_history">วิดีโอที่รับชมจะแสดงที่นี่</string>
+</resources>

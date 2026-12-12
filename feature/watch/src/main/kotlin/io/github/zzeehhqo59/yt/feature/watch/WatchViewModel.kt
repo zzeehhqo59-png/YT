@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.zzeehhqo59.yt.core.database.LocalLibrary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -45,7 +46,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY && mutable.value.phase == WatchPhase.PREPARING)
                 mutable.update { it.copy(phase = WatchPhase.READY) }
+            mutable.update { it.copy(playRequested = player.playWhenReady && playbackState != Player.STATE_ENDED) }
             if (playbackState == Player.STATE_ENDED) history.save(mutable.value.video)
+        }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            mutable.update { it.copy(playRequested = playWhenReady && player.playbackState != Player.STATE_ENDED) }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mutable.update { it.copy(playing = isPlaying) }
@@ -53,7 +58,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             if (mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
         }
         override fun onPlayerError(error: PlaybackException) {
-            if (released || mutable.value.phase == WatchPhase.RESOLVING) return
+            if (released || videoId == null || mutable.value.phase == WatchPhase.RESOLVING) return
             resumePosition = controller.position
             val status = PlaybackController.httpStatus(error)
             if (!refreshed && status in setOf(403, 410) && foreground) {
@@ -84,9 +89,34 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         history.reset()
         videoId = id
         options = emptyList()
-        mutable.value = WatchState(speed = mutable.value.speed)
+        mutable.value = WatchState(activeId = id, speed = mutable.value.speed)
         refreshed = false
         resolve(0, play = true, refresh = false, restore = true)
+    }
+
+    /** Closing is different from minimizing: cancel resolution, checkpoint and release media items. */
+    fun close() {
+        history.save(mutable.value.video)
+        history.reset()
+        videoId = null
+        load?.cancel()
+        load = null
+        options = emptyList()
+        pendingPlay = false
+        resumePosition = 0L
+        refreshed = false
+        mutable.value = WatchState(speed = mutable.value.speed)
+        controller.stop()
+    }
+
+    fun togglePlayback() {
+        if (!foreground || videoId == null) return
+        if (mutable.value.phase == WatchPhase.FAILED) { retry(); return }
+        if (mutable.value.phase == WatchPhase.RESOLVING) return
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekToDefaultPosition()
+            player.play()
+        } else if (player.playWhenReady) player.pause() else player.play()
     }
 
     fun setForeground(active: Boolean, changingConfiguration: Boolean = false) {
@@ -136,6 +166,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             try {
                 val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
                 val plan = extractor.playback(id)
+                coroutineContext.ensureActive()
+                if (videoId != id) return@launch
                 options = plan.options
                 mutable.update { it.copy(video = plan.video, related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) }) }
@@ -146,6 +178,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
+                coroutineContext.ensureActive()
+                if (videoId != id) return@launch
                 val kind = (failure as? ExtractionFailure)?.kind
                 when (kind) {
                     FailureKind.NETWORK -> fail(WatchFailure.NETWORK, ErrorCode.NETWORK, operation)
