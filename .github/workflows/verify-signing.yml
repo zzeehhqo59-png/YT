@@ -1,0 +1,24 @@
+name: Verify YT signing credentials
+on:
+  push:
+    branches: ['setup/verify-signing']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check signing credentials without exposing them
+        env:
+          YT_KEYSTORE_B64: ${{ secrets.YT_KEYSTORE_B64 }}
+          YT_STORE_PASSWORD: ${{ secrets.YT_STORE_PASSWORD }}
+          YT_KEY_PASSWORD: ${{ secrets.YT_KEY_PASSWORD }}
+          YT_KEY_ALIAS: ${{ secrets.YT_KEY_ALIAS }}
+          YT_CERT_SHA256: ${{ vars.YT_CERT_SHA256 }}
+        run: java tools/VerifySigning.java
