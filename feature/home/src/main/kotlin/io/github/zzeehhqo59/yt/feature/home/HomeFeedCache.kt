@@ -45,6 +45,10 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
     @Synchronized
     internal fun write(key: String, items: List<VideoSummary>) {
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Cache directory")
+        // Recover temporary files left by process death; this directory is dedicated to this cache.
+        directory.listFiles()?.filter { it.isFile && it.name.endsWith(".tmp") }?.forEach {
+            if (!it.delete()) throw IOException("Cache temporary cleanup")
+        }
         val target = file(key)
         val rows = mutableListOf<ByteArray>()
         var size = 16
@@ -84,7 +88,7 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
         val now = clock()
         val valid = files.filter { it.isFile && it.name.endsWith(".feed") }.filter {
             val expired = it.lastModified() > now || now - it.lastModified() > TTL_MS
-            if (expired) it.delete()
+            if (expired && !it.delete()) throw IOException("Cache expiry cleanup")
             !expired
         }
         valid.sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.name })

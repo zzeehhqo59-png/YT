@@ -9,6 +9,8 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Main-thread controller; disk operations run on IO. Only home has persistent storage. */
 internal class FeedController(
@@ -26,6 +28,7 @@ internal class FeedController(
     private var job: Job? = null
     private var failedMore = false
     private var clearing = false
+    private val diskLock = Mutex()
 
     fun open(value: String) {
         if (key == value) {
@@ -66,7 +69,7 @@ internal class FeedController(
         job = scope.launch {
             try {
                 if (restoreDisk && disk != null) {
-                    val saved = try { withContext(Dispatchers.IO) { disk.read(k) } }
+                    val saved = try { diskLock.withLock { withContext(Dispatchers.IO) { disk.read(k) } } }
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_READ, Operation.FEED_CACHE); null }
                     ensureActive()
@@ -85,7 +88,7 @@ internal class FeedController(
                 while (cache.size > 8) cache.remove(cache.keys.first())
                 // First-page refresh only. Never restore a process-local continuation token from disk.
                 if (!more && disk != null) {
-                    try { withContext(Dispatchers.IO) { disk.write(k, next.items) } }
+                    try { diskLock.withLock { withContext(Dispatchers.IO) { disk.write(k, next.items) } } }
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
                 }
@@ -110,19 +113,17 @@ internal class FeedController(
 
     fun clear() { job?.cancel(); key = null; mutable.value = FeedState(); failedMore = false }
 
-    /** Cancel pending requests; join only before deletion so old writes cannot repopulate storage. */
+    /** Cancel requests and serialize deletion with disk writes, without waiting for network IO. */
     suspend fun clearStored() {
         if (clearing) return
         clearing = true
-        val previous = job
-        previous?.cancel()
+        job?.cancel()
         cache.clear()
         key = null
         failedMore = false
         mutable.value = FeedState()
         try {
-            previous?.join()
-            if (disk != null) withContext(Dispatchers.IO) { disk.clear() }
+            if (disk != null) diskLock.withLock { withContext(Dispatchers.IO) { disk.clear() } }
         } finally {
             clearing = false
             // If the user navigated to Home during clearing, load the newly selected topic.
