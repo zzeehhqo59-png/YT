@@ -39,6 +39,15 @@ internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
             header()
+            if (state.fromDisk) item(key = "disk-cache-status") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (state.loading) R.string.feed_cache_refreshing else R.string.feed_cache_saved),
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!state.loading) TextButton(onClick = retry) { Text(stringResource(R.string.feed_retry)) }
+                }
+            }
             if (state.loading && state.items.isEmpty()) item {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
