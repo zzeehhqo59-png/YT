@@ -5,4 +5,6 @@
     <string name="nav_subscriptions">การติดตาม</string>
     <string name="nav_profile">คุณ</string>
     <string name="foundation">รุ่นวางรากฐาน</string>
+    <string name="open_search">ค้นหา</string>
+    <string name="close_search">ปิดการค้นหา</string>
 </resources>

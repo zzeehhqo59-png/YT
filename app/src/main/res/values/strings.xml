@@ -5,4 +5,6 @@
     <string name="nav_subscriptions">Subscriptions</string>
     <string name="nav_profile">You</string>
     <string name="foundation">Foundation</string>
+    <string name="open_search">Search</string>
+    <string name="close_search">Close search</string>
 </resources>

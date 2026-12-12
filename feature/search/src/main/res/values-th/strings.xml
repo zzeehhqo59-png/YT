@@ -1,0 +1,15 @@
+<resources>
+    <string name="search_hint">ค้นหาวิดีโอ</string>
+    <string name="search_go">ค้นหา</string>
+    <string name="search_idle">ค้นหาวิดีโอจาก YouTube โดยไม่ต้องเข้าสู่ระบบ</string>
+    <string name="search_empty">ไม่พบวิดีโอในหน้านี้</string>
+    <string name="search_retry">ลองใหม่</string>
+    <string name="search_more">โหลดเพิ่มเติม</string>
+    <string name="search_network_error">เชื่อมต่อไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต</string>
+    <string name="search_rate_error">ผู้ให้บริการจำกัดคำขอชั่วคราว กรุณาลองใหม่ภายหลัง</string>
+    <string name="search_page_error">ข้อมูลหน้าถัดไปหมดอายุ กรุณาค้นหาใหม่</string>
+    <string name="search_provider_error">ไม่สามารถดึงผลลัพธ์จากผู้ให้บริการได้</string>
+    <string name="search_views">การดู %1$s ครั้ง</string>
+    <string name="search_playback_pending">รุ่นพัฒนานี้ยังไม่รองรับการเล่นวิดีโอ</string>
+    <string name="search_close">ปิด</string>
+</resources>
