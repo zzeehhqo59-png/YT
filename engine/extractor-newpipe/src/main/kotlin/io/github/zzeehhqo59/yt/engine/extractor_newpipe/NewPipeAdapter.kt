@@ -18,8 +18,8 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import io.github.zzeehhqo59.yt.engine.extractor_api.VideoExtractor
 import java.io.IOException
-import ${pkg}.core.model.PlaybackPlan
-import ${pkg}.engine.extractor_api.PlaybackExtractor
+import io.github.zzeehhqo59.yt.core.model.PlaybackPlan
+import io.github.zzeehhqo59.yt.engine.extractor_api.PlaybackExtractor
 
 class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor {
     private val pages = PageRegistry()
