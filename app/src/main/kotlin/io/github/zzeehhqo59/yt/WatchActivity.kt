@@ -1,6 +1,12 @@
 package io.github.zzeehhqo59.yt
 
 import android.content.Context
+import io.github.zzeehhqo59.yt.core.database.SavedKind
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
@@ -32,16 +38,18 @@ class WatchActivity : ComponentActivity() {
         val id = intent.getStringExtra(VIDEO_ID)
         if (id == null || !id.matches(Regex("[A-Za-z0-9_-]{11}"))) { finish(); return }
         enableEdgeToEdge()
+        val library = AppGraph.library(applicationContext)
         watch = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == WatchViewModel::class.java)
-                return WatchViewModel(applicationContext, AppGraph.extractor, AppGraph.diagnostics) as T
+                return WatchViewModel(applicationContext, AppGraph.extractor, AppGraph.diagnostics, library) as T
             }
         })[WatchViewModel::class.java]
         watch.open(id)
         val preferences = ThemePreferences(applicationContext, AppGraph.diagnostics)
         setContent {
+            val local by library.state.collectAsStateWithLifecycle()
             val state by watch.state.collectAsStateWithLifecycle()
             val theme by preferences.theme.collectAsStateWithLifecycle(initialValue = ThemePreference.SYSTEM)
             var fullscreen by rememberSaveable { mutableStateOf(false) }
@@ -67,7 +75,17 @@ class WatchActivity : ComponentActivity() {
                     { url ->
                         startActivity(ChannelActivity.intent(this@WatchActivity, url))
                         finish()
-                    })
+                    }) { video ->
+                    LibraryStatus(local, library)
+                    val liked = local.contains(video.id, SavedKind.LIKE)
+                    val later = local.contains(video.id, SavedKind.WATCH_LATER)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = liked, enabled = local.loaded, onClick = { library.setSaved(video, SavedKind.LIKE, !liked) },
+                            label = { Text(stringResource(if (liked) R.string.local_liked else R.string.local_like)) })
+                        FilterChip(selected = later, enabled = local.loaded, onClick = { library.setSaved(video, SavedKind.WATCH_LATER, !later) },
+                            label = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) })
+                    }
+                }
             }
         }
     }

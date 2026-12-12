@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class SearchViewModel(private val repository: SearchRepository, private val diagnostics: DiagnosticStore) : ViewModel() {
+class SearchViewModel(private val repository: SearchRepository, private val diagnostics: DiagnosticStore,
+                      private val onSearch: (String) -> Unit = {}) : ViewModel() {
     private val mutable = MutableStateFlow(SearchUiState())
     val state = mutable.asStateFlow()
     private var job: Job? = null
@@ -24,6 +25,7 @@ class SearchViewModel(private val repository: SearchRepository, private val diag
     fun submit() {
         val query = mutable.value.input.trim()
         if (query.isEmpty()) return
+        onSearch(query)
         start(query, null, refresh = false)
     }
 

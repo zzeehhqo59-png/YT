@@ -1,0 +1,24 @@
+<resources>
+    <string name="local_history">ประวัติการรับชม</string>
+    <string name="local_likes">วิดีโอที่ชอบ</string>
+    <string name="local_later">ดูภายหลัง</string>
+    <string name="local_like">ชอบ</string>
+    <string name="local_liked">ชอบแล้ว</string>
+    <string name="local_saved_later">บันทึกแล้ว</string>
+    <string name="local_clear_history">ล้างประวัติการรับชม?</string>
+    <string name="local_clear_confirm">ประวัติและตำแหน่งรับชมต่อจะถูกลบ วิดีโอที่บันทึกและช่องที่ติดตามจะยังอยู่</string>
+    <string name="local_clear">ล้าง</string>
+    <string name="local_cancel">ยกเลิก</string>
+    <string name="local_back">ย้อนกลับ</string>
+    <string name="local_empty">ยังไม่มีรายการที่บันทึก</string>
+    <string name="local_completed">รับชมแล้ว</string>
+    <string name="local_resume">รับชมต่อ</string>
+    <string name="local_remove">ลบ</string>
+    <string name="local_subscriptions">การติดตาม</string>
+    <string name="local_no_subscriptions">เปิดหน้าช่องแล้วกดติดตามเพื่อบันทึกช่องที่นี่</string>
+    <string name="local_unsubscribe">เลิกติดตาม</string>
+    <string name="local_subscribe">ติดตาม</string>
+    <string name="local_subscribed">ติดตามแล้ว</string>
+    <string name="local_error">ไม่สามารถบันทึกหรือโหลดคลังข้อมูลในเครื่องได้</string>
+    <string name="local_retry">ลองใหม่</string>
+</resources>

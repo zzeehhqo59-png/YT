@@ -1,0 +1,5 @@
+<resources>
+    <string name="recent_searches">ประวัติการค้นหา</string>
+    <string name="recent_clear">ล้าง</string>
+    <string name="recent_remove">ลบ</string>
+</resources>

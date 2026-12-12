@@ -1,0 +1,98 @@
+package io.github.zzeehhqo59.yt.core.database
+
+import android.content.Context
+import androidx.room.withTransaction
+import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
+import io.github.zzeehhqo59.yt.core.diagnostics.ErrorCode
+import io.github.zzeehhqo59.yt.core.diagnostics.Operation
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.model.ChannelSummary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+
+/** Process-scoped, serialized writes outlive activity recreation/exit. Reads are asynchronous. */
+class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
+    private val database = YtDatabase.open(context)
+    private val dao = database.library()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val requests = Channel<suspend () -> Unit>(64)
+    private val errors = MutableStateFlow<String?>(null)
+    private val reloads = MutableStateFlow(0)
+    private val raw = MutableStateFlow(LibrarySnapshot())
+
+    val state = combine(raw, errors) { data, error -> data.copy(error = error ?: data.error) }
+        .stateIn(scope, SharingStarted.Eagerly, LibrarySnapshot())
+
+    init {
+        scope.launch {
+            for (write in requests) {
+                try { write(); errors.value = null }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { errors.value = report() }
+            }
+        }
+        scope.launch {
+            reloads.collectLatest {
+                try {
+                    combine(dao.history(), dao.saved(), dao.subscriptions(), dao.searches()) { h, s, c, q ->
+                        LibrarySnapshot(true, h, s, c, q)
+                    }.collect { raw.value = it }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { raw.value = raw.value.copy(loaded = false, error = report()) }
+            }
+        }
+    }
+
+    private fun report(): String = diagnostics.report(ErrorCode.DATABASE, Operation.LOCAL_LIBRARY)
+        .let { it.code.id + " · " + it.traceId.take(8) }
+
+    private fun write(action: suspend () -> Unit) {
+        if (requests.trySend(action).isFailure) errors.value = report()
+    }
+
+    fun retry() { errors.value = null; reloads.update { it + 1 } }
+
+    suspend fun resumePosition(id: String): Long = try {
+        dao.historyFor(id)?.let { ResumePolicy.resume(it.positionMs, it.durationMs, it.completed) } ?: 0L
+    } catch (cancel: CancellationException) { throw cancel }
+    catch (_: Exception) { errors.value = report(); 0L }
+
+    fun recordPlayback(video: VideoSummary, positionMs: Long, durationMs: Long) {
+        val position = positionMs.coerceAtLeast(0)
+        val duration = durationMs.coerceAtLeast(0)
+        val row = HistoryRow(StoredVideo.from(video), position, duration,
+            System.currentTimeMillis(), ResumePolicy.completed(position, duration))
+        write { dao.saveHistory(row) }
+    }
+    fun removeHistory(id: String) = write { dao.removeHistory(id) }
+    fun clearHistory() = write { dao.clearHistory() }
+
+    fun setSaved(video: VideoSummary, kind: SavedKind, enabled: Boolean) = write {
+        if (enabled) dao.saveVideo(SavedRow(StoredVideo.from(video), kind.name, System.currentTimeMillis()))
+        else dao.removeSaved(video.id, kind.name)
+    }
+    fun removeSaved(id: String, kind: SavedKind) = write { dao.removeSaved(id, kind.name) }
+
+    fun setSubscription(channel: ChannelSummary, url: String, enabled: Boolean) = write {
+        if (enabled) dao.saveSubscription(SubscriptionRow.from(channel, url, System.currentTimeMillis()))
+        else dao.removeSubscription(channel.id)
+    }
+    fun unsubscribe(id: String) = write { dao.removeSubscription(id) }
+
+    fun recordSearch(input: String) {
+        val query = input.trim().take(300)
+        if (query.isNotEmpty()) write {
+            database.withTransaction {
+                dao.saveSearch(SearchRow(query, System.currentTimeMillis()))
+                dao.trimSearches()
+            }
+        }
+    }
+    fun removeSearch(query: String) = write { dao.removeSearch(query) }
+    fun clearSearches() = write { dao.clearSearches() }
+}

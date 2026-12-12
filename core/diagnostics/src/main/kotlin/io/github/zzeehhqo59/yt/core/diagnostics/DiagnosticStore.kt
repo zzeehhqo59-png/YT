@@ -20,7 +20,7 @@ enum class ErrorCode(val id: String) {
 }
 
 // Only allow predefined operations. Never log request URLs, tokens or user content.
-enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, HOME_FEED, CHANNEL_DETAILS, CHANNEL_UPLOADS, VIDEO_DETAILS, RESOLVE_STREAM, REFRESH_STREAM, PLAY, LOAD_HISTORY }
+enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, HOME_FEED, CHANNEL_DETAILS, CHANNEL_UPLOADS, VIDEO_DETAILS, RESOLVE_STREAM, REFRESH_STREAM, PLAY, LOAD_HISTORY, LOCAL_LIBRARY }
 
 data class DiagnosticEvent(
     val code: ErrorCode,

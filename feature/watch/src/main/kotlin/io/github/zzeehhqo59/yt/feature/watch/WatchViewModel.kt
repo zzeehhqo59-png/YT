@@ -1,6 +1,10 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
 import android.content.Context
+import io.github.zzeehhqo59.yt.core.database.LocalLibrary
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.PlaybackException
@@ -22,9 +26,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
-                     private val diagnostics: DiagnosticStore) : ViewModel() {
+                     private val diagnostics: DiagnosticStore, private val library: LocalLibrary) : ViewModel() {
     private val controller = PlaybackController(context)
     val player: Player get() = controller.player
+    private val history = PlaybackHistoryTracker(library, player)
     private val mutable = MutableStateFlow(WatchState())
     val state = mutable.asStateFlow()
     private var videoId: String? = null
@@ -43,6 +48,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mutable.update { it.copy(playing = isPlaying) }
+            if (isPlaying) history.playing()
+            if (mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
         }
         override fun onPlayerError(error: PlaybackException) {
             if (released || mutable.value.phase == WatchPhase.RESOLVING) return
@@ -60,20 +67,31 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
     }
 
-    init { player.addListener(listener) }
+    init {
+        player.addListener(listener)
+        viewModelScope.launch {
+            while (isActive) {
+                delay(5_000)
+                if (player.isPlaying && mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
+            }
+        }
+    }
 
     fun open(id: String) {
         if (videoId == id) return
+        history.save(mutable.value.video)
+        history.reset()
         videoId = id
         options = emptyList()
         mutable.value = WatchState(speed = mutable.value.speed)
         refreshed = false
-        resolve(0, play = true, refresh = false)
+        resolve(0, play = true, refresh = false, restore = true)
     }
 
     fun setForeground(active: Boolean, changingConfiguration: Boolean = false) {
         foreground = active
         if (!active) {
+            history.save(mutable.value.video)
             val resolving = mutable.value.phase == WatchPhase.RESOLVING
             pendingPlay = changingConfiguration && (if (resolving) pendingPlay else player.playWhenReady)
             controller.pause()
@@ -91,6 +109,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun selectQuality(id: String) {
         val option = options.firstOrNull { it.id == id } ?: return
         if (mutable.value.phase == WatchPhase.RESOLVING || (mutable.value.selectedId == id && mutable.value.error == null)) return
+        history.save(mutable.value.video)
         val position = if (controller.seekable) controller.position else resumePosition
         val play = player.playWhenReady || mutable.value.phase == WatchPhase.FAILED
         refreshed = false
@@ -103,7 +122,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         controller.setSpeed(speed)
     }
 
-    private fun resolve(position: Long, play: Boolean, refresh: Boolean) {
+    private fun resolve(position: Long, play: Boolean, refresh: Boolean, restore: Boolean = false) {
         val id = videoId ?: return
         val previous = options.firstOrNull { it.id == mutable.value.selectedId }
         val operation = if (refresh) Operation.REFRESH_STREAM else Operation.RESOLVE_STREAM
@@ -114,6 +133,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         controller.stop()
         load = viewModelScope.launch {
             try {
+                val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
                 val plan = extractor.playback(id)
                 options = plan.options
                 mutable.update { it.copy(video = plan.video, related = plan.related,
@@ -121,7 +141,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 val chosen = QualitySelector.choose(options, previous?.id, previous?.height)
                 if (chosen == null) {
                     fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)
-                } else prepare(chosen, position, pendingPlay)
+                } else prepare(chosen, startPosition, pendingPlay)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
@@ -153,6 +173,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     override fun onCleared() {
+        history.save(mutable.value.video)
         released = true
         load?.cancel()
         player.removeListener(listener)

@@ -28,7 +28,7 @@ import androidx.compose.foundation.lazy.items
 fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                 onClose: () -> Unit, onFullscreen: () -> Unit,
                 onQuality: (String) -> Unit, onSpeed: (Float) -> Unit, onRetry: () -> Unit,
-                onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit) {
+                onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit, videoActions: @Composable (VideoSummary) -> Unit = {}) {
     val inset = if (fullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().then(inset)) {
@@ -93,6 +93,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                                     Text(video.channelName, modifier = if (video.channelUrl != null) Modifier.clickable { video.channelUrl?.let(onChannelOpen) } else Modifier,
                                         style = MaterialTheme.typography.bodyMedium)
                                 }
+                                videoActions(video)
                             }
                         }
                     }

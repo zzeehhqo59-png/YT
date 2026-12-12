@@ -1,10 +1,16 @@
 package io.github.zzeehhqo59.yt
 
+import android.content.Context
+import io.github.zzeehhqo59.yt.core.database.LocalLibrary
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
 import io.github.zzeehhqo59.yt.engine.extractor_newpipe.NewPipeAdapter
 
 /** One provider for the process. NewPipe's initialization is process-global. */
 internal object AppGraph {
     val diagnostics = DiagnosticStore()
+    @Volatile private var local: LocalLibrary? = null
+    fun library(context: Context): LocalLibrary = local ?: synchronized(this) {
+        local ?: LocalLibrary(context.applicationContext, diagnostics).also { local = it }
+    }
     val extractor by lazy { NewPipeAdapter(BuildConfig.EXTRACTOR_VERSION) }
 }

@@ -1,0 +1,24 @@
+<resources>
+    <string name="local_history">History</string>
+    <string name="local_likes">Liked videos</string>
+    <string name="local_later">Watch later</string>
+    <string name="local_like">Like</string>
+    <string name="local_liked">Liked</string>
+    <string name="local_saved_later">Saved for later</string>
+    <string name="local_clear_history">Clear watch history?</string>
+    <string name="local_clear_confirm">This removes local watch history and resume positions. Saved videos and subscriptions are kept.</string>
+    <string name="local_clear">Clear</string>
+    <string name="local_cancel">Cancel</string>
+    <string name="local_back">Back</string>
+    <string name="local_empty">No saved items yet.</string>
+    <string name="local_completed">Watched</string>
+    <string name="local_resume">Continue watching</string>
+    <string name="local_remove">Remove</string>
+    <string name="local_subscriptions">Subscriptions</string>
+    <string name="local_no_subscriptions">Open a channel and subscribe to keep it here.</string>
+    <string name="local_unsubscribe">Unsubscribe</string>
+    <string name="local_subscribe">Subscribe</string>
+    <string name="local_subscribed">Subscribed</string>
+    <string name="local_error">Local library could not be saved or loaded.</string>
+    <string name="local_retry">Retry</string>
+</resources>
