@@ -13,6 +13,11 @@ class FeedStateTest {
         assertEquals(listOf("a", "b", "c"), next.items.map { it.id })
         assertEquals("second", next.next)
     }
+    @Test fun duplicateOnlyPageDisablesAutomaticLoad() {
+        val next = FeedState(items = listOf(video("a")), next = "first").append(VideoPage(listOf(video("a")), "second"))
+        assertFalse(next.autoLoadAllowed)
+        assertEquals("second", next.next)
+    }
     @Test fun repeatedTokenStopsPagination() {
         val next = FeedState(next = "same").append(VideoPage(emptyList(), "same"))
         assertNull(next.next)

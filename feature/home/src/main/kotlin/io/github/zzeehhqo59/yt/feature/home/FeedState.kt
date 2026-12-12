@@ -10,10 +10,12 @@ data class FeedState(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val loaded: Boolean = false,
+    val autoLoadAllowed: Boolean = true,
     val error: FeedError? = null
 ) {
     fun append(page: io.github.zzeehhqo59.yt.core.model.VideoPage): FeedState =
-        copy(items = (items + page.items).distinctBy { it.id },
-            next = page.continuation?.takeUnless { it == next },
+        copy(items = (items + page.items).distinctBy { it.id }.take(300),
+            next = page.continuation?.takeUnless { it == next || (items + page.items).distinctBy { video -> video.id }.size >= 300 },
+            autoLoadAllowed = page.items.any { candidate -> items.none { it.id == candidate.id } },
             loading = false, loadingMore = false, loaded = true, error = null)
 }

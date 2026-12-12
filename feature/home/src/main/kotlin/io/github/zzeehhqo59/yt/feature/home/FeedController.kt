@@ -29,7 +29,12 @@ internal class FeedController(
     private var failedMore = false
 
     fun open(value: String) {
-        if (key == value) return
+        if (key == value) {
+            val cached = cache[value]
+            val current = mutable.value
+            if (!current.loading && !current.loadingMore && current.error == null && cached != null && System.nanoTime() - cached.timestamp > 5 * 60_000_000_000L) refresh()
+            return
+        }
         job?.cancel()
         key = value
         val cached = cache[value]
@@ -55,7 +60,7 @@ internal class FeedController(
             try {
                 val page = fetch(k, token)
                 val next = if (more) old.append(page) else FeedState(
-                    items = page.items.distinctBy { it.id }, next = page.continuation, loaded = true)
+                    items = page.items.distinctBy { it.id }.take(300), next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true)
                 mutable.value = next
                 cache[k] = Cache(next, System.nanoTime())
                 while (cache.size > 8) cache.remove(cache.keys.first())

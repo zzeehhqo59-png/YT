@@ -30,7 +30,7 @@ internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit
     var autoToken by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(nearEnd, state.next, state.loading, state.loadingMore, state.error) {
         val token = state.next
-        if (nearEnd && token != null && token != autoToken && !state.loading && !state.loadingMore && state.error == null && state.items.isNotEmpty()) {
+        if (nearEnd && token != null && token != autoToken && !state.loading && !state.loadingMore && state.error == null && state.items.isNotEmpty() && state.autoLoadAllowed) {
             autoToken = token
             more()
         }
