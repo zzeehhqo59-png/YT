@@ -1,0 +1,15 @@
+<resources>
+    <string name="watch_audio_tracks">แทร็กเสียง</string>
+    <string name="watch_audio_default">เสียงต้นฉบับ / ค่าเริ่มต้น</string>
+    <string name="watch_captions">คำบรรยาย (CC)</string>
+    <string name="watch_cc_off">ปิด</string>
+    <string name="watch_track_original">%1$s (ต้นฉบับ)</string>
+    <string name="watch_track_automatic">%1$s (อัตโนมัติ)</string>
+    <string name="watch_language_save_failed">บันทึกการตั้งค่าภาษาไม่สำเร็จ</string>
+    <string name="watch_description">รายละเอียดวิดีโอ</string>
+    <string name="watch_description_more">เพิ่มเติม</string>
+    <string name="watch_description_times">ข้ามไปยังช่วงเวลา</string>
+    <string name="watch_description_links">ลิงก์</string>
+    <string name="watch_description_tags">แฮชแท็ก</string>
+    <string name="watch_link_failed">เปิดลิงก์นี้ไม่สำเร็จ</string>
+</resources>
