@@ -26,14 +26,14 @@ import java.nio.file.StandardCopyOption
 /** Only public, direct, unprotected media from the existing extractor. No DRM or account access. */
 class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val store = OfflineStore.get(context)
-    private val manager = context.getSystemService(NotificationManager::class.java)
+    private val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
     private val notificationId = (id.hashCode() and Int.MAX_VALUE).coerceAtLeast(1)
     private class Unsupported : Exception()
     private class NoSpace : Exception()
     private class WaitingForWifi : Exception()
     private fun checkWifi(row: OfflineEntry) {
         if (!row.wifi) return
-        val cm = applicationContext.getSystemService(ConnectivityManager::class.java)
+        val cm = requireNotNull(applicationContext.getSystemService(ConnectivityManager::class.java))
         val capabilities = cm.getNetworkCapabilities(cm.activeNetwork)
         if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true || cm.isActiveNetworkMetered) throw WaitingForWifi()
     }
