@@ -79,8 +79,9 @@ internal class BackupTransactions(private val database: YtDatabase) {
     /** Takeout is a historical snapshot with incomplete metadata. Preserve local progress,
      * reactions, artwork and playlist ordering; add only previously unknown records. */
     suspend fun mergeTakeout(backup: LibraryBackup) = database.withTransaction {
+        var added = 0
         val history = dao.allHistory().mapTo(hashSetOf()) { it.video.id }
-        backup.history.forEach { if (history.add(it.video.id)) dao.saveHistory(it) }
+        backup.history.forEach { if (history.add(it.video.id)) { dao.saveHistory(it); added++ } }
         val saved = dao.allSaved().mapTo(hashSetOf()) { it.video.id to it.kind }
         backup.saved.sortedByDescending { it.savedAt }.forEach { row ->
             val key = row.video.id to row.kind
@@ -89,23 +90,24 @@ internal class BackupTransactions(private val database: YtDatabase) {
                 SavedKind.DISLIKE.name -> SavedKind.LIKE.name
                 else -> null
             }
-            if ((opposite == null || (row.video.id to opposite) !in saved) && saved.add(key)) dao.saveVideo(row)
+            if ((opposite == null || (row.video.id to opposite) !in saved) && saved.add(key)) { dao.saveVideo(row); added++ }
         }
         val subscriptions = dao.allSubscriptions().mapTo(hashSetOf()) { it.id }
-        backup.subscriptions.forEach { if (subscriptions.add(it.id)) dao.saveSubscription(it) }
+        backup.subscriptions.forEach { if (subscriptions.add(it.id)) { dao.saveSubscription(it); added++ } }
         val searches = dao.allSearches().mapTo(hashSetOf()) { it.query }
-        backup.searches.sortedByDescending { it.searchedAt }.forEach { if (searches.add(it.query)) dao.saveSearch(it) }
+        backup.searches.sortedByDescending { it.searchedAt }.forEach { if (searches.add(it.query)) { dao.saveSearch(it); added++ } }
         dao.trimSearches()
         val playlistDao = database.playlists()
         backup.playlists.forEach { bundle ->
             val row = bundle.playlist
-            if (playlistDao.find(row.id) == null) playlistDao.save(row)
+            if (playlistDao.find(row.id) == null) { playlistDao.save(row); added++ }
             val existing = playlistDao.videos(row.id)
             val seen = existing.mapTo(hashSetOf()) { it.video.id }
             var position = (existing.maxOfOrNull { it.position } ?: -1) + 1
             bundle.orderedVideos.forEach { video ->
-                if (seen.add(video.video.id)) playlistDao.saveVideo(video.copy(position = position++))
+                if (seen.add(video.video.id)) { playlistDao.saveVideo(video.copy(position = position++)); added++ }
             }
         }
+        added
     }
 }
