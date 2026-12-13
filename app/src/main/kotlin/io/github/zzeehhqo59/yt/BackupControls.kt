@@ -32,10 +32,14 @@ internal fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) 
     state.takeout?.let { result ->
         Text(when {
             result.imported > 0 -> stringResource(R.string.takeout_auto_done, result.imported)
+            result.writeFailures > 0 -> stringResource(R.string.takeout_write_failed, result.writeFailures)
             result.readable > 0 -> stringResource(R.string.takeout_auto_existing)
+            result.archiveFailed -> stringResource(R.string.takeout_invalid)
             result.indexOnly -> stringResource(R.string.takeout_index_only)
             else -> stringResource(R.string.takeout_empty)
         }, color = if (result.imported > 0 || result.readable > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (result.imported > 0 && result.writeFailures > 0) Text(
+            stringResource(R.string.takeout_write_failed, result.writeFailures), color = MaterialTheme.colorScheme.error)
     }
     state.preview?.let { backup ->
         AlertDialog(onDismissRequest = vm::dismiss,
