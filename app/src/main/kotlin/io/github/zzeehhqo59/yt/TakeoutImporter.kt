@@ -122,7 +122,7 @@ internal object TakeoutImporter {
     }
 
     internal fun identify(path: String, standalone: Boolean = false): String? {
-        val parts = path.replace('\\\\', '/').split('/').filter { it.isNotBlank() }
+        val parts = path.replace('\\', '/').split('/').filter { it.isNotBlank() }
         if (parts.isEmpty() || parts.any { it == ".." || it == "." }) return null
         val file = parts.last().trim().lowercase(Locale.ROOT)
         val youtubePath = parts.any { it.contains("youtube", ignoreCase = true) }
