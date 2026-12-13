@@ -1,0 +1,14 @@
+<resources>
+    <string name="comments_title">ความคิดเห็น</string>
+    <string name="comments_replies">การตอบกลับ</string>
+    <string name="comments_back">ย้อนกลับ</string>
+    <string name="comments_failed">โหลดความคิดเห็นไม่สำเร็จ</string>
+    <string name="comments_retry">ลองอีกครั้ง</string>
+    <string name="comments_disabled">วิดีโอนี้ไม่เปิดให้ดูความคิดเห็น</string>
+    <string name="comments_empty">ไม่พบความคิดเห็น</string>
+    <string name="comments_more">โหลดเพิ่มเติม</string>
+    <string name="comments_pinned">ปักหมุด</string>
+    <string name="comments_unknown_author">ไม่ทราบชื่อผู้เขียน</string>
+    <string name="comments_likes">ถูกใจ %1$s</string>
+    <string name="comments_reply_count">ดูการตอบกลับ (%1$d)</string>
+</resources>
