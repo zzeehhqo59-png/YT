@@ -39,6 +39,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     private val visited = linkedSetOf<String>()
     private val failures = linkedSetOf<String>()
     private var ids = emptyList<String>()
+    private var fetchOrder = emptyList<String>()
     private var job: Job? = null
     private var lastLoad = 0L
     private var generation = 0
@@ -49,8 +50,9 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     private val mutable = MutableStateFlow(SubscriptionFeedState())
     val state = mutable.asStateFlow()
 
-    fun open(channelIds: List<String>) {
+    fun open(channelIds: List<String>, priority: List<String> = channelIds) {
         val next = channelIds.distinct().sorted()
+        fetchOrder = (priority.filter { it in next } + next).distinct()
         if (clearing) { ids = next; reopen = true; return }
         if (opened && ids == next) return
         opened = true
@@ -62,8 +64,9 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         load(force = false)
     }
 
-    fun refresh() {
+    fun refresh(priority: List<String> = fetchOrder) {
         if (clearing) return
+        fetchOrder = (priority.filter { it in ids } + ids).distinct()
         job?.cancel()
         generation++
         visited.clear(); failures.clear()
@@ -103,7 +106,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         publish(true)
         job = viewModelScope.launch {
             try {
-                val pending = selected.filter { it !in visited }.take(8)
+                val pending = fetchOrder.filter { it in selected && it !in visited }.take(8)
                 val paging = pending.isEmpty()
                 val targets = if (!paging) pending else entries.entries.filter {
                     it.key !in failures && (it.value.token != null || it.value.cached)
