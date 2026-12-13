@@ -5,13 +5,13 @@
     <string name="takeout_confirm">ตรวจสอบข้อมูลที่จะนำเข้า</string>
     <string name="takeout_skipped">อ่าน %1$d ไฟล์ · ข้าม %2$d ไฟล์ · ข้าม %3$d รายการ</string>
     <string name="takeout_merge">รักษาข้อมูลเดิมและเพิ่มเฉพาะรายการใหม่ ประวัติการค้นหาเก็บล่าสุด 100 คำ ประวัติรับชมไม่มีข้อมูลระยะเวลาที่รับชมจริง</string>
-    <string name="takeout_empty">ไม่พบข้อมูลที่รองรับ กรุณาเลือก ZIP ที่มีข้อมูล YouTube จริง ไม่ใช่เฉพาะสารบัญ</string>
+    <string name="takeout_empty">ไม่พบข้อมูลช่องที่ติดตามที่รองรับในไฟล์นี้</string>
     <string name="takeout_invalid">อ่านไฟล์ไม่ได้ โปรดตรวจรูปแบบ ZIP ขนาดไฟล์ หรือภาษาที่ใช้ส่งออก</string>
     <string name="takeout_imported">รวมข้อมูล Takeout เข้ากับคลังในเครื่องแล้ว</string>
-    <string name="takeout_index_only">ไฟล์นี้มีเฉพาะสารบัญ (archive_browser.html) กรุณาเลือก ZIP ส่วนอื่นหรือไฟล์ข้อมูลจริงจาก Takeout</string>
+    <string name="takeout_index_only">ไฟล์นี้มีเฉพาะสารบัญ ไม่มีข้อมูลช่องที่ติดตามจริง</string>
     <string name="takeout_failures">อ่านไฟล์ข้อมูลไม่ได้ %1$d ไฟล์ · อ่าน ZIP ไม่ได้ %2$d ไฟล์ ข้อมูลที่อ่านได้จากไฟล์อื่นจะยังคงอยู่</string>
-    <string name="takeout_auto_help">เลือกไฟล์ Takeout เพื่อนำเข้าข้อมูลที่รองรับทันที ระบบจะข้ามส่วนที่อ่านไม่ได้และเก็บข้อมูลเดิมไว้</string>
+    <string name="takeout_auto_help">นำเข้าช่องที่ติดตามจาก Google Takeout แบบ ZIP หรือ CSV และ NewPipe JSON โดยเก็บช่องเดิมไว้</string>
     <string name="takeout_auto_busy">กำลังนำเข้าข้อมูล…</string>
-    <string name="takeout_auto_done">นำเข้าแล้ว %1$d รายการใหม่</string>
-    <string name="takeout_auto_existing">ไม่มีรายการใหม่ ข้อมูลที่รองรับมีอยู่ในคลังแล้ว</string>
+    <string name="takeout_auto_done">นำเข้าช่องที่ติดตามใหม่ %1$d ช่อง</string>
+    <string name="takeout_auto_existing">ไม่มีช่องใหม่ ช่องที่อ่านได้มีอยู่ในคลังแล้ว</string>
 </resources>
