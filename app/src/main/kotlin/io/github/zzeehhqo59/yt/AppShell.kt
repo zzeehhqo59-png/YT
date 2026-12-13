@@ -309,7 +309,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     }
                 }
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
-                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers, scrollRequest = subScrollRequest)
+                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers, scrollRequest = subScrollRequest, recommendations = recSettings)
                 }
                 Destination.PROFILE -> when {
                     playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {
