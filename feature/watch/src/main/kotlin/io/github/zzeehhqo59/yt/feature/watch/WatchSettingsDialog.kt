@@ -22,8 +22,10 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
                                  audio: (String?) -> Unit = {}, caption: (String?) -> Unit = {}) {
     var page by remember { mutableStateOf(0) }
     var manifestHeights by remember { mutableStateOf(emptyList<Int>()) }
+    var nativeAudio by remember { mutableStateOf(emptyList<NativeAudioChoice>()) }
     DisposableEffect(player) {
         fun updateTracks() {
+            nativeAudio = nativeAudioChoices(player)
             manifestHeights = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
                 .flatMap { group -> (0 until group.length).filter { group.isTrackSupported(it) }
                     .map { group.getTrackFormat(it).height } }.filter { it > 0 }.distinct()
@@ -37,6 +39,7 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
     }
     val current = state.choices.firstOrNull { it.id == state.selectedId }
     val adaptive = current?.kind in setOf(SourceKind.DASH, SourceKind.HLS)
+    val manifestAudio = nativeAudio.takeIf { adaptive && it.size > 1 }.orEmpty()
     val heights = (state.choices.mapNotNull { it.height } + if (adaptive) manifestHeights else emptyList())
         .distinct().sortedDescending()
     val preferredLabel = state.preferredHeight?.let { "${it}p" } ?: stringResource(R.string.watch_auto)
@@ -51,8 +54,8 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
                     0 -> {
                         SettingsRow(stringResource(R.string.watch_quality), preferredLabel, canSelect) { page = 1 }
                         SettingsRow(stringResource(R.string.watch_speed), "${state.speed}×", true) { page = 2 }
-                        if (state.audioChoices.size > 1) SettingsRow(stringResource(R.string.watch_audio_tracks),
-                            state.audioChoices.firstOrNull { it.id == state.selectedAudioId }?.label ?: stringResource(R.string.watch_audio_default),
+                        if (state.audioChoices.size > 1 || manifestAudio.isNotEmpty()) SettingsRow(stringResource(R.string.watch_audio_tracks),
+                            manifestAudio.firstOrNull { it.selected }?.label ?: state.audioChoices.firstOrNull { it.id == state.selectedAudioId }?.label ?: stringResource(R.string.watch_audio_default),
                             state.phase == WatchPhase.READY) { page = 3 }
                         if (state.captionChoices.isNotEmpty()) SettingsRow(stringResource(R.string.watch_captions),
                             state.captionChoices.firstOrNull { it.id == state.selectedCaptionId }?.label ?: stringResource(R.string.watch_cc_off),
@@ -80,8 +83,9 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
                         QualityRadio("${value}×", state.speed == value) { speed(value); close() }
                     }
                     3 -> {
-                        QualityRadio(stringResource(R.string.watch_audio_default), state.selectedAudioId == null) { audio(null); close() }
-                        state.audioChoices.forEach { track ->
+                        QualityRadio(stringResource(R.string.watch_audio_default), state.selectedAudioId == null && player.trackSelectionParameters.overrides.isEmpty()) { audio(null); close() }
+                        manifestAudio.forEach { track -> QualityRadio(track.label, track.selected) { audio(track.id); close() } }
+                        if (manifestAudio.isEmpty()) state.audioChoices.forEach { track ->
                             val label = if (track.original) stringResource(R.string.watch_track_original, track.label) else track.label
                             QualityRadio(label, state.selectedAudioId == track.id) { audio(track.id); close() }
                         }
