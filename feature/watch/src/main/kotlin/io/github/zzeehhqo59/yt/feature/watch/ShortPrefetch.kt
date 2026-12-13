@@ -13,7 +13,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
     private var slot: Slot? = null
     private var retryAfter = 0L
 
-    fun schedule(id: String) {
+    fun schedule(id: String, operation: Operation = Operation.SHORTS_PREFETCH) {
         val now = SystemClock.elapsedRealtime()
         if (now < retryAfter) return
         val old = slot
@@ -28,7 +28,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
                 val kind = (error as? ExtractionFailure)?.kind
                 retryAfter = SystemClock.elapsedRealtime() + if (kind == FailureKind.RATE_LIMITED) 60_000 else 30_000
                 diagnostics.report(if (kind == FailureKind.RATE_LIMITED) ErrorCode.RATE_LIMITED else ErrorCode.PREFETCH,
-                    Operation.SHORTS_PREFETCH)
+                    operation)
                 if (kind == FailureKind.RATE_LIMITED) throw error
                 null
             }
