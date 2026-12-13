@@ -133,7 +133,7 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 68.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChannelAvatar(video.channelAvatarUrl, video.channelName, video.channelUrl?.let { url -> { onChannel(url) } }, size = 32.dp)
+                ChannelAvatar(video.channelAvatarUrl, video.channelName, size = 32.dp, onClick = video.channelUrl?.let { url -> { onChannel(url) } })
                 Text(video.channelName, color = Color.White, style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).then(video.channelUrl?.let { url -> Modifier.clickable { onChannel(url) } } ?: Modifier))
