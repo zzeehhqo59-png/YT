@@ -35,6 +35,7 @@ fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) {
             text = { Column {
                 Text(stringResource(R.string.backup_counts, backup.history.size, backup.saved.size, backup.subscriptions.size, backup.searches.size))
                 Text(stringResource(R.string.backup_playlist_counts, backup.playlists.size, backup.playlists.sumOf { it.videos.size }))
+                Text(stringResource(R.string.backup_group_counts, backup.groups.size, backup.groups.sumOf { it.members.size }))
                 Text(stringResource(R.string.backup_merge))
             } },
             confirmButton = { TextButton(onClick = vm::confirm) { Text(stringResource(R.string.backup_import)) } },

@@ -1,0 +1,24 @@
+<resources>
+    <string name="sub_feed_title">การติดตาม</string>
+    <string name="sub_groups">กลุ่มช่อง</string>
+    <string name="sub_all">ทั้งหมด</string>
+    <string name="sub_videos">วิดีโอ</string>
+    <string name="sub_channels">ช่อง</string>
+    <string name="sub_retry">ลองใหม่</string>
+    <string name="sub_empty">ยังไม่มีช่องที่ติดตามในรายการนี้</string>
+    <string name="sub_unsubscribe">เลิกติดตาม</string>
+    <string name="sub_cancel">ยกเลิก</string>
+    <string name="sub_progress">ตรวจสอบช่อง %1$d / %2$d · เรียงตามวันที่ที่ทราบ</string>
+    <string name="sub_cached">แสดงรายการที่เก็บไว้ระหว่างอัปเดต</string>
+    <string name="sub_failed">อัปเดตไม่สำเร็จ %1$d ช่อง</string>
+    <string name="sub_no_videos">ยังไม่มีวิดีโอที่โหลดได้</string>
+    <string name="sub_more">โหลดเพิ่มเติม</string>
+    <string name="sub_create">สร้างกลุ่ม</string>
+    <string name="sub_member_count">%1$d ช่อง</string>
+    <string name="sub_edit">แก้ไข</string>
+    <string name="sub_delete">ลบกลุ่ม</string>
+    <string name="sub_done">เสร็จสิ้น</string>
+    <string name="sub_delete_confirm">ลบกลุ่ม %1$s หรือไม่? ช่องที่ติดตามจะยังอยู่</string>
+    <string name="sub_name">ชื่อกลุ่ม</string>
+    <string name="sub_save">บันทึก</string>
+</resources>

@@ -7,6 +7,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoPage
 import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import kotlinx.coroutines.*
+import io.github.zzeehhqo59.yt.core.cache.CachePolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -48,7 +49,7 @@ internal class FeedController(
         load(false, restoreDisk = cached == null && disk != null)
     }
 
-    private fun fresh(cached: Cache) = System.nanoTime() - cached.timestamp <= 5 * 60_000_000_000L
+    private fun fresh(cached: Cache) = System.nanoTime() - cached.timestamp <= CachePolicy.FRESH_MS * 1_000_000L
     fun refresh() = load(false)
     fun more() {
         val s = mutable.value
@@ -73,8 +74,17 @@ internal class FeedController(
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_READ, Operation.FEED_CACHE); null }
                     ensureActive()
-                    if (saved != null && key == k) mutable.value = FeedState(items = saved.items,
-                        loaded = true, loading = true, fromDisk = true)
+                    if (saved != null && key == k) {
+                        val age = System.currentTimeMillis() - saved.savedAt
+                        val fresh = CachePolicy.fresh(saved.savedAt, System.currentTimeMillis())
+                        val restored = FeedState(items = saved.items, loaded = true, loading = !fresh, fromDisk = true)
+                        mutable.value = restored
+                        if (fresh) {
+                            cache[k] = Cache(restored, System.nanoTime() - age.coerceAtLeast(0) * 1_000_000L)
+                            while (cache.size > 8) cache.remove(cache.keys.first())
+                            return@launch
+                        }
+                    }
                 }
                 val page = fetch(k, token)
                 ensureActive()
@@ -110,6 +120,8 @@ internal class FeedController(
             }
         }
     }
+
+    fun trimMemory() { cache.clear() }
 
     fun clear() { job?.cancel(); key = null; mutable.value = FeedState(); failedMore = false }
 

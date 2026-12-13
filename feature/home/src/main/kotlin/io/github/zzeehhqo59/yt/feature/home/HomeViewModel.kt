@@ -26,6 +26,10 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     fun more() = feed.more()
     fun retry() = feed.retry()
 
+    fun trimMemory() = feed.trimMemory()
+
+    suspend fun clearCacheAndAwait() = feed.clearStored()
+
     fun clearCache() {
         if (mutableClear.value == FeedCacheClearState.CLEARING) return
         mutableClear.value = FeedCacheClearState.CLEARING

@@ -1,0 +1,24 @@
+<resources>
+    <string name="sub_feed_title">Subscriptions</string>
+    <string name="sub_groups">Groups</string>
+    <string name="sub_all">All</string>
+    <string name="sub_videos">Videos</string>
+    <string name="sub_channels">Channels</string>
+    <string name="sub_retry">Retry</string>
+    <string name="sub_empty">No subscribed channels in this view.</string>
+    <string name="sub_unsubscribe">Unsubscribe</string>
+    <string name="sub_cancel">Cancel</string>
+    <string name="sub_progress">Channels checked: %1$d / %2$d · newest known dates first</string>
+    <string name="sub_cached">Showing saved items while refreshing.</string>
+    <string name="sub_failed">Could not update %1$d channels.</string>
+    <string name="sub_no_videos">No videos available yet.</string>
+    <string name="sub_more">Load more</string>
+    <string name="sub_create">New group</string>
+    <string name="sub_member_count">%1$d channels</string>
+    <string name="sub_edit">Edit</string>
+    <string name="sub_delete">Delete group</string>
+    <string name="sub_done">Done</string>
+    <string name="sub_delete_confirm">Delete %1$s? Your subscriptions will be kept.</string>
+    <string name="sub_name">Group name</string>
+    <string name="sub_save">Save</string>
+</resources>

@@ -6,7 +6,7 @@ internal class BackupTransactions(private val database: YtDatabase) {
     private val dao = database.library()
 
     suspend fun snapshot(): LibraryBackup = database.withTransaction {
-        LibraryBackup(dao.allHistory(), dao.allSaved(), dao.allSubscriptions(), dao.allSearches(), database.playlists().all().map { it.copy(videos = it.orderedVideos) })
+        LibraryBackup(dao.allHistory(), dao.allSaved(), dao.allSubscriptions(), dao.allSearches(), database.playlists().all().map { it.copy(videos = it.orderedVideos) }, database.groups().all().map { it.copy(members = it.members.sortedBy { member -> member.channelId }) })
     }
 
     /** Newer timestamp wins; equal timestamps preserve the existing local record.
@@ -51,6 +51,16 @@ internal class BackupTransactions(private val database: YtDatabase) {
                 playlistDao.save(row)
                 playlistDao.clearVideos(row.id)
                 bundle.orderedVideos.forEach { playlistDao.saveVideo(it) }
+            }
+        }
+        val groupDao = database.groups()
+        for (group in backup.groups) {
+            val row = group.group
+            val old = groupDao.find(row.id)
+            if (old == null || row.updatedAt > old.updatedAt) {
+                groupDao.save(row)
+                groupDao.clearMembers(row.id)
+                group.members.filter { it.channelId in channels }.forEach { groupDao.add(it) }
             }
         }
     }

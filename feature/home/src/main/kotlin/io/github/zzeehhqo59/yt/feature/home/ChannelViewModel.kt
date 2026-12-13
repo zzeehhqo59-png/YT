@@ -53,6 +53,7 @@ class ChannelViewModel(private val provider: ChannelProvider, private val diagno
             }
         }
     }
+    fun trimMemory() = controller.trimMemory()
     fun refresh() = controller.refresh()
     fun more() = controller.more()
     fun retry() = controller.retry()
