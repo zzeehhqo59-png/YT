@@ -24,9 +24,14 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.ChannelProvider
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import io.github.zzeehhqo59.yt.core.model.PlaybackPlan
 import io.github.zzeehhqo59.yt.engine.extractor_api.PlaybackExtractor
+import io.github.zzeehhqo59.yt.engine.extractor_api.CommentsProvider
+import io.github.zzeehhqo59.yt.core.model.CommentPage
+import io.github.zzeehhqo59.yt.core.model.VideoComment
+import org.schabi.newpipe.extractor.stream.Description
 
-class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor, ChannelProvider, ShortsProvider {
+class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor, ChannelProvider, ShortsProvider, CommentsProvider {
     private val pages = PageRegistry()
+    private val commentPages = PageRegistry(capacity = 600)
     private val mutex = Mutex()
     private val service by lazy {
         NewPipe.init(HttpDownloader())
@@ -107,6 +112,35 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
         val plan = StreamMapper.plan(info, mapper.summary(info))
         PlaybackPlan(plan.video, plan.options, mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId },
             plan.audioTracks, plan.captions, plan.description)
+    }
+
+    override suspend fun comments(videoId: String, continuation: String?, parentId: String?): CommentPage = runProvider {
+        require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
+        val root = "comments:$videoId"
+        val scope = if (parentId == null) root else "$root:replies:$parentId"
+        val extractor = service.getCommentsExtractor(service.streamLHFactory.fromId(videoId).url)
+            ?: return@runProvider CommentPage(emptyList(), null, disabled = true)
+        val page = if (continuation == null) {
+            require(parentId == null)
+            extractor.fetchPage()
+            if (extractor.isCommentsDisabled || extractor.isLiveChat) return@runProvider CommentPage(emptyList(), null, disabled = true)
+            extractor.initialPage
+        } else extractor.getPage(commentPages.resolve(scope, continuation))
+        if (page.items.isEmpty() && page.errors.isNotEmpty()) {
+            val error = page.errors.first()
+            if (error is Exception) throw error
+            throw ExtractionFailure(FailureKind.PROVIDER)
+        }
+        val mapped = page.items.mapNotNull { item ->
+            val id = item.commentId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val description = item.commentText
+            VideoComment(id, item.uploaderName.orEmpty(), item.uploaderAvatars.lastOrNull()?.url,
+                description.content().take(32768), description.type() == Description.Type.HTML,
+                item.textualUploadDate?.takeIf { it.isNotBlank() }, item.likeCount.takeIf { it >= 0 },
+                item.isPinned, item.replyCount.takeIf { it >= 0 },
+                if (parentId == null) commentPages.issue("$root:replies:$id", item.replies) else null)
+        }.distinctBy { it.id }
+        CommentPage(mapped, commentPages.issue(scope, page.nextPage))
     }
 
     private fun listPage(scope: String, extractor: ListExtractor<InfoItem>, continuation: String?): VideoPage {
