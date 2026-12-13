@@ -10,7 +10,9 @@ import kotlin.math.pow
 object ShortsRanker {
     fun rank(candidates: List<VideoSummary>, library: LibrarySnapshot,
              settings: RecommendationSettings, now: Long, previous: List<VideoSummary> = emptyList()): List<VideoSummary> {
-        val seen = previous.mapTo(hashSetOf()) { it.id }
+        val seen = previous.mapTo(hashSetOf()) { it.id }.apply {
+            library.history.forEach { add(it.video.id) }
+        }
         val valid = candidates.filter { it.isShort && settings.allows(it) && it.id !in seen }.distinctBy { it.id }
         if (!settings.enabled) return diversify(valid, previous)
         val profile = buildProfile(library, settings, now)
