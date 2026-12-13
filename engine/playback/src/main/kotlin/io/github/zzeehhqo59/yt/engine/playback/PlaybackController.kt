@@ -9,6 +9,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.zzeehhqo59.yt.core.model.PlaybackOption
 import io.github.zzeehhqo59.yt.core.model.PlaybackCaption
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
 
 /** Main-thread owner of one player. A view never owns a decoder or stream URL. */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -18,6 +19,7 @@ class PlaybackController(context: Context) {
         setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         setHandleAudioBecomingNoisy(true)
+        setWakeMode(C.WAKE_MODE_NETWORK)
     }
     val player: Player get() = exo
     val position: Long get() = exo.currentPosition.coerceAtLeast(0)
@@ -25,10 +27,12 @@ class PlaybackController(context: Context) {
 
     fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float,
                 preferredHeight: Int? = null, caption: PlaybackCaption? = null, preferredAudioLanguage: String? = null, preferredCaptionLanguage: String? = null,
-                captionsEnabled: Boolean = caption != null || preferredCaptionLanguage != null) {
+                captionsEnabled: Boolean = caption != null || preferredCaptionLanguage != null,
+                summary: VideoSummary? = null, videoEnabled: Boolean = true) {
         // Reset any previous video cap before preparing the next stream.
         val height = if (QualitySelector.adaptive(option)) preferredHeight else null
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !videoEnabled)
             .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
             .setForceHighestSupportedBitrate(height != null)
             .setForceLowestBitrate(false)
@@ -38,12 +42,16 @@ class PlaybackController(context: Context) {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captionsEnabled)
             .setPreferredTextLanguage(caption?.language ?: preferredCaptionLanguage)
             .build()
-        exo.setMediaSource(sources.create(option, caption), if (positionMs > 0) positionMs else C.TIME_UNSET)
+        exo.setMediaSource(sources.create(option, caption, summary), if (positionMs > 0) positionMs else C.TIME_UNSET)
         exo.setPlaybackSpeed(speed)
         exo.playWhenReady = play
         exo.prepare()
     }
 
+    fun setVideoEnabled(enabled: Boolean) {
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled).build()
+    }
     fun pause() { exo.pause() }
     fun stop() { exo.stop(); exo.clearMediaItems() }
     fun setSpeed(speed: Float) { exo.setPlaybackSpeed(speed) }
