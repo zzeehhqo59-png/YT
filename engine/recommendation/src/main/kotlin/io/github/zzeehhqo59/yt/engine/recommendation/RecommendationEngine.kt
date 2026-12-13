@@ -13,11 +13,13 @@ class RecommendationEngine(private val extractor: VideoExtractor,
                            private val clock: () -> Long = System::currentTimeMillis) {
     private var generation = 0
     suspend fun home(query: String, explore: String, continuation: String?, library: LibrarySnapshot,
-                     settings: RecommendationSettings): VideoPage {
+                     settings: RecommendationSettings,
+                     onDiscovery: suspend (VideoPage) -> Unit = {}): VideoPage {
         val now = clock()
         val profile = withContext(Dispatchers.Default) { buildProfile(library, settings, now) }
         if (!settings.enabled || !profile.hasSignals) {
             val page = extractor.search(query, continuation)
+            if (continuation == null) onDiscovery(page)
             return VideoPage(page.items.filter(settings::allows), page.continuation)
         }
         if (continuation != null) {
@@ -30,6 +32,7 @@ class RecommendationEngine(private val extractor: VideoExtractor,
         // The stable discovery continuation always belongs to the fixed discovery query.
         val base = extractor.search(query)
         coroutineContext.ensureActive()
+        onDiscovery(base)
         val pools = linkedMapOf(CandidateSource.DISCOVERY to base.items)
         val rotate = generation++
         suspend fun add(source: CandidateSource, fetch: suspend () -> VideoPage): Boolean {

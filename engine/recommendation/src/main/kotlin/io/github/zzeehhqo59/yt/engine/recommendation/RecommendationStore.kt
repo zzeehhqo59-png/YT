@@ -37,6 +37,10 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                     delay(2_000)
                     true
                 }
+            }.catch {
+                failure.value = true
+                mutable.value = RecommendationSettings(enabled = false)
+                diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_READ)
             }.collect { p ->
                 mutable.value = RecommendationSettings(p[enabled] ?: true, p[reset] ?: 0,
                     p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()))

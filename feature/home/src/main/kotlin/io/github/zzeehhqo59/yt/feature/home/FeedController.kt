@@ -20,6 +20,7 @@ internal class FeedController(
     private val operation: Operation,
     private val disk: HomeFeedCache? = null,
     private val persist: (String) -> Boolean = { true },
+    private val diskReadKey: (String) -> String = { it },
     private val fetch: suspend (String, String?) -> VideoPage
 ) {
     private data class Cache(val state: FeedState, val timestamp: Long)
@@ -47,7 +48,7 @@ internal class FeedController(
         mutable.value = cached?.state ?: FeedState()
         if (clearing) return
         if (cached != null && fresh(cached)) return
-        load(false, restoreDisk = cached == null && disk != null && persist(value))
+        load(false, restoreDisk = cached == null && disk != null)
     }
 
     private fun fresh(cached: Cache) = System.nanoTime() - cached.timestamp <= CachePolicy.FRESH_MS * 1_000_000L
@@ -71,13 +72,13 @@ internal class FeedController(
         job = scope.launch {
             try {
                 if (restoreDisk && disk != null) {
-                    val saved = try { diskLock.withLock { withContext(Dispatchers.IO) { disk.read(k) } } }
+                    val saved = try { diskLock.withLock { withContext(Dispatchers.IO) { disk.read(diskReadKey(k)) } } }
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_READ, Operation.FEED_CACHE); null }
                     ensureActive()
                     if (saved != null && key == k) {
                         val age = System.currentTimeMillis() - saved.savedAt
-                        val fresh = CachePolicy.fresh(saved.savedAt, System.currentTimeMillis())
+                        val fresh = diskReadKey(k) == k && CachePolicy.fresh(saved.savedAt, System.currentTimeMillis())
                         val restored = FeedState(items = saved.items, loaded = true, loading = !fresh, fromDisk = true)
                         mutable.value = restored
                         if (fresh) {

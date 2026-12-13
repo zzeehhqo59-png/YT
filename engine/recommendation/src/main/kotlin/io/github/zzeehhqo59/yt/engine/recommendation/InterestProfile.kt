@@ -92,8 +92,10 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
     }.take(20).map { it.id } else emptyList()
     val queries = if (settings.enabled && library.loaded) library.searches.filter { recent(it.searchedAt) }
         .map { it.query.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
+    val inferredQuery = terms.entries.sortedByDescending { it.value }.take(3).joinToString(" ") { it.key }
+    val topicQueries = if (queries.isEmpty() && inferredQuery.isNotBlank()) listOf(inferredQuery) else queries
     return InterestProfile(channels, terms, satisfaction, watch.mapValues { (key, sum) -> sum / (watchCounts[key] ?: 1) }, watched,
-        seeds.entries.sortedByDescending { it.value }.take(20).map { it.key }, subscriptions, queries)
+        seeds.entries.sortedByDescending { it.value }.take(20).map { it.key }, subscriptions, topicQueries)
 }
 
 internal fun affinity(weight: Double) = (50.0 + 50.0 * (1.0 - exp(-weight.coerceAtLeast(0.0) / 12.0)))
