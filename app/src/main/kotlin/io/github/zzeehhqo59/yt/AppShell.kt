@@ -72,6 +72,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var channelShortId by rememberSaveable { mutableStateOf<String?>(null) }
     var channelShortReturnTab by rememberSaveable { mutableStateOf("shorts") }
     var channelShortSeed by remember { mutableStateOf<VideoSummary?>(null) }
+    var channelShortOrder by remember { mutableStateOf(emptyList<VideoSummary>()) }
     var presentation by rememberSaveable { mutableStateOf(PlaybackPresentation.MINI.name) }
     val mode = PlaybackPresentation.valueOf(presentation).effective(playback.activeId)
     val local by library.state.collectAsStateWithLifecycle()
@@ -126,9 +127,15 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         holder.removeState("search")
         searchOpen = true
     }
+    LaunchedEffect(channelUrl) { if (channelUrl != null) channel.open(channelUrl) }
+    LaunchedEffect(channelShortsVisible, header.channel?.id) {
+        if (channelShortsVisible && header.url == channelUrl && header.tab != "shorts") channel.selectTab("shorts")
+    }
     fun closeChannelShorts() {
+        channelShortId?.let { holder.removeState("channel-short:" + it) }
         channelShortId = null
         channelShortSeed = null
+        channelShortOrder = emptyList()
         commentsVideo = null
         watch.leaveShorts()
         channel.selectTab(channelShortReturnTab)
@@ -136,12 +143,16 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     fun openChannelShort(video: VideoSummary) {
         channelShortReturnTab = header.tab
         channelShortSeed = video.copy(isShort = true)
+        channelShortOrder = visible((if (header.tab == "shorts") feed.items else header.shelves["shorts"].orEmpty()).filter { it.isShort })
+        if (channelShortOrder.none { it.id == video.id }) channelShortOrder = listOf(video.copy(isShort = true)) + channelShortOrder
         channelShortId = video.id
         channel.selectTab("shorts")
     }
     fun clearChannels() {
+        channelShortId?.let { holder.removeState("channel-short:" + it) }
         channelShortId = null
         channelShortSeed = null
+        channelShortOrder = emptyList()
         channelStack.forEach { holder.removeState("channel:" + it) }
         channelStack = arrayListOf()
     }
@@ -289,8 +300,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (channelShortsVisible) {
                 val seed = channelShortSeed
-                val candidates = visible((header.shelves["shorts"].orEmpty() + feed.items.filter { it.isShort }).distinctBy { it.id })
-                val clips = if (seed != null && candidates.none { it.id == seed.id }) listOf(seed) + candidates else candidates
+                val candidates = if (header.url == channelUrl) visible((header.shelves["shorts"].orEmpty() +
+                    (if (header.tab == "shorts") feed.items.filter { it.isShort } else emptyList())).distinctBy { it.id }) else emptyList()
+                val available = (channelShortOrder + listOfNotNull(seed) + candidates).distinctBy { it.id }
+                val clips = visible(available)
+                LaunchedEffect(channelShortId, available.map { it.id }) {
+                    channelShortOrder = available.take(300)
+                }
                 holder.SaveableStateProvider("channel-short:" + channelShortId) {
                     var shortSettings by remember(playback.activeId) { mutableStateOf(false) }
                     var shortDescription by remember(playback.activeId) { mutableStateOf(false) }
@@ -317,7 +333,6 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     }
                 }
             } else if (channelUrl != null) {
-                LaunchedEffect(channelUrl) { channel.open(channelUrl) }
                 holder.SaveableStateProvider("channel:" + channelUrl) {
                     val currentHeader = if (header.url == channelUrl) header.copy(shelves = header.shelves.mapValues { (_, items) -> visible(items) }) else ChannelHeaderState(loading = true)
                     ChannelScreen(currentHeader, feed.copy(items = visible(feed.items)), ::backChannel, channel::reload, channel::refresh,
