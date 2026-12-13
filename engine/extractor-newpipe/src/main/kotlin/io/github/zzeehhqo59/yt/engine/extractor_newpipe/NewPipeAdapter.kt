@@ -37,7 +37,7 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     private val commentPages = PageRegistry(capacity = 600)
     private val mutex = Mutex()
     private val service by lazy {
-        NewPipe.init(HttpDownloader(), org.schabi.newpipe.extractor.localization.Localization("th", "TH"),
+        NewPipe.init(HttpDownloader(), org.schabi.newpipe.extractor.localization.Localization.DEFAULT,
             org.schabi.newpipe.extractor.localization.ContentCountry("TH"))
         NewPipe.getService("YouTube")
     }
@@ -49,9 +49,8 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
 
     override suspend fun search(query: String, continuation: String?): VideoPage = runProvider {
         val scope = "search:" + query.trim()
-        val extractor = service.getSearchExtractor(query.trim(), listOf("videos"), "")
         try {
-            listPage(scope, extractor, continuation)
+            localizedListPage(scope, continuation) { service.getSearchExtractor(query.trim(), listOf("videos"), "") }
         } catch (_: SearchExtractor.NothingFoundException) {
             VideoPage(emptyList(), null)
         }
@@ -81,8 +80,7 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
         "videos" -> channelUploads(channelId, continuation)
         "shorts" -> channelShorts(channelId, continuation)
         "livestreams" -> runProvider {
-            val extractor = service.getChannelTabExtractorFromId(channelId, "livestreams")
-            listPage("live:" + channelId, extractor, continuation)
+            localizedListPage("live:" + channelId, continuation) { service.getChannelTabExtractorFromId(channelId, "livestreams") }
         }
         else -> VideoPage(emptyList(), null)
     }
@@ -104,21 +102,18 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     }
 
     override suspend fun playlistVideos(playlistUrl: String, continuation: String?): VideoPage = runProvider {
-        val extractor = service.getPlaylistExtractor(playlistUrl)
-        listPage("playlist:" + service.playlistLHFactory.getId(playlistUrl), extractor, continuation)
+        localizedListPage("playlist:" + service.playlistLHFactory.getId(playlistUrl), continuation) { service.getPlaylistExtractor(playlistUrl) }
     }
 
     override suspend fun uploads(channelId: String, continuation: String?): VideoPage =
         channelUploads(channelId, continuation)
 
     override suspend fun channelUploads(channelId: String, continuation: String?): VideoPage = runProvider {
-        val extractor = service.getChannelTabExtractorFromId(channelId, "videos")
-        listPage("channel:" + channelId, extractor, continuation)
+        localizedListPage("channel:" + channelId, continuation) { service.getChannelTabExtractorFromId(channelId, "videos") }
     }
 
     override suspend fun channelShorts(channelId: String, continuation: String?): VideoPage = runProvider {
-        val extractor = service.getChannelTabExtractorFromId(channelId, "shorts")
-        val page = listPage("shorts:" + channelId, extractor, continuation)
+        val page = localizedListPage("shorts:" + channelId, continuation) { service.getChannelTabExtractorFromId(channelId, "shorts") }
         VideoPage(page.items.filter { it.isShort }, page.continuation)
     }
 
@@ -168,7 +163,37 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
         CommentPage(mapped, commentPages.issue(scope, page.nextPage))
     }
 
-    private fun listPage(scope: String, extractor: ListExtractor<InfoItem>, continuation: String?): VideoPage {
+    // NewPipe 0.27.1 advertises only en-GB for YouTube. For metadata lists, explicitly
+    // try Thai if the bundled date parser supports it; retain the working English path.
+    // A continuation carries the locale of the request that created it.
+    private fun localizedListPage(scope: String, continuation: String?,
+                                  create: () -> ListExtractor<out InfoItem>): VideoPage {
+        val thai = org.schabi.newpipe.extractor.localization.Localization("th", "TH")
+        fun fetch(useThai: Boolean, token: String?): VideoPage {
+            val prefix = if (useThai) "th:" else "en:"
+            val extractor = create()
+            if (useThai) {
+                extractor.forceLocalization(thai)
+                extractor.timeAgoParser // fail before network if parser is unavailable
+            }
+            val page = listPage(prefix + scope, extractor, token)
+            return VideoPage(page.items, page.continuation?.let { prefix + it })
+        }
+        if (continuation != null) {
+            if (continuation.startsWith("th:")) return fetch(true, continuation.removePrefix("th:"))
+            if (continuation.startsWith("en:")) return fetch(false, continuation.removePrefix("en:"))
+            throw ExtractionFailure(FailureKind.EXPIRED_PAGE)
+        }
+        try { return fetch(true, null) }
+        catch (error: Exception) {
+            if (error is ReCaptchaException || error is IOException || error is kotlinx.coroutines.CancellationException ||
+                generateSequence<Throwable>(error) { it.cause }.take(10).any { it is IOException || it is ReCaptchaException } ||
+                (error is ExtractionFailure && error.kind in setOf(FailureKind.NETWORK, FailureKind.RATE_LIMITED))) throw error
+            return fetch(false, null)
+        }
+    }
+
+    private fun listPage(scope: String, extractor: ListExtractor<out InfoItem>, continuation: String?): VideoPage {
         val result = if (continuation == null) {
             extractor.fetchPage()
             extractor.initialPage
