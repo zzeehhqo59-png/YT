@@ -292,10 +292,10 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     settingsOpen -> holder.SaveableStateProvider("settings") {
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
                             { diagnosticsOpen = true }, { settingsOpen = false }) {
-                            SettingsGroup(stringResource(R.string.gesture_settings)) {
+                            SettingsGroup(stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
                                 PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
                             }
-                            SettingsGroup(stringResource(R.string.rec_title)) {
+                            SettingsGroup(stringResource(R.string.rec_title), keywords = "members membership recommendations reset สมาชิก แนะนำ เนื้อหา รีเซ็ต") {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(stringResource(R.string.content_members_title))
@@ -316,11 +316,11 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                                 if (contentSaveFailed) Text(stringResource(R.string.content_members_failed), color = MaterialTheme.colorScheme.error)
                                 RecommendationControls(recommendations)
                             }
-                            SettingsGroup(stringResource(R.string.backup_title)) {
+                            SettingsGroup(stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ") {
                                 BackupControls(local.loaded)
                                 TakeoutControls(local.loaded)
                             }
-                            SettingsGroup(stringResource(R.string.cache_title)) { FeedCacheControls(home, subscriptions) }
+                            SettingsGroup(stringResource(R.string.cache_title), keywords = "cache storage clear แคช พื้นที่ ล้างข้อมูล") { FeedCacheControls(home, subscriptions) }
                         }
                     }
                     else -> holder.SaveableStateProvider("you") {
