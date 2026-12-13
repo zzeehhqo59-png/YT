@@ -4,35 +4,206 @@ on:
     branches: [main]
     paths:
       - 'app/build.gradle.kts'
-      - '.github/workflows/signed-release.yml'
   workflow_dispatch:
-permissions:
-  contents: read
+    inputs:
+      source_run_id:
+        description: 'Approved candidate push CI run ID; leave blank for isolated main build'
+        required: false
+        type: string
+        default: ''
+permissions: {}
 concurrency:
   group: signed-production
   cancel-in-progress: false
 jobs:
-  release:
+  prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: production-signing
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      code: ${{ steps.metadata.outputs.code }}
     steps:
+      - name: Validate trusted release metadata
+        id: metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/app/build.gradle.kts?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$RUNNER_TEMP/app-build.gradle.kts"
+          python3 - <<'PY'
+          import os, pathlib, re
+          text = pathlib.Path(os.environ['RUNNER_TEMP'], 'app-build.gradle.kts').read_text()
+          assert re.search(r'(?m)^\s*applicationId\s*=\s*"io\.github\.zzeehhqo59\.yt"\s*$', text)
+          version = re.search(r'(?m)^\s*versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$', text).group(1)
+          code = re.search(r'(?m)^\s*versionCode\s*=\s*([1-9][0-9]*)\s*$', text).group(1)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'version={version}\ncode={code}\n')
+          PY
+      - name: Validate and download tested unsigned release
+        if: inputs.source_run_id != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          EXPECTED_VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ ]]
+          repo="$GITHUB_REPOSITORY"
+          candidate="$(gh api "repos/$repo/contents/.github/release-candidate.json?ref=$GITHUB_SHA" --jq .content | base64 --decode)"
+          pr="$(jq -er '.pr | select(type == "number" and . > 0 and . == floor)' <<< "$candidate")"
+          head="$(jq -er '.head | select(test("^[0-9a-f]{40}$"))' <<< "$candidate")"
+          [[ "$(jq -r .version <<< "$candidate")" == "$EXPECTED_VERSION" ]]
+          pull="$(gh api "repos/$repo/pulls/$pr")"
+          jq -e --arg repo "$repo" --arg head "$head" --arg merged "$GITHUB_SHA" '
+            .merged == true and .merge_commit_sha == $merged and .head.sha == $head
+            and .head.repo.full_name == $repo and .base.repo.full_name == $repo and .base.ref == "main"
+          ' <<< "$pull" >/dev/null
+          branch="$(jq -r .head.ref <<< "$pull")"
+          workflow="$(gh api "repos/$repo/actions/workflows/android-ci.yml" --jq .id)"
+          run="$(gh api "repos/$repo/actions/runs/$SOURCE_RUN")"
+          jq -e --arg head "$head" --arg branch "$branch" --argjson repo "$REPOSITORY_ID" --argjson workflow "$workflow" '
+            .head_sha == $head and .head_branch == $branch and .event == "push" and .status == "completed" and .conclusion == "success"
+            and .repository.id == $repo and .head_repository.id == $repo and .workflow_id == $workflow
+          ' <<< "$run" >/dev/null
+          attempt="$(jq -er '.run_attempt | select(type == "number" and . > 0)' <<< "$run")"
+          source_tree="$(gh api "repos/$repo/git/commits/$head" --jq .tree.sha)"
+          merged_tree="$(gh api "repos/$repo/git/commits/$GITHUB_SHA" --jq .tree.sha)"
+          normalize_tree() {
+            gh api "repos/$repo/git/trees/$1?recursive=1" | jq -ce '
+              select(.truncated == false) |
+              [.tree[] | select(.type != "tree" and .path != ".github/release-candidate.json") |
+                {path,mode,type,sha}] | sort_by(.path)'
+          }
+          source_files="$(normalize_tree "$source_tree")"
+          merged_files="$(normalize_tree "$merged_tree")"
+          [[ "$source_files" == "$merged_files" ]]
+          # Never execute candidate files. Download only the immutable artifact from the validated run.
+          name="yt-unsigned-$SOURCE_RUN-$attempt"
+          artifact="$(gh api "repos/$repo/actions/runs/$SOURCE_RUN/artifacts?per_page=100" | jq -ce --arg name "$name" '
+            [.artifacts[] | select(.name == $name and .expired == false)] | select(length == 1) | .[0]')"
+          aid="$(jq -er '.id | select(type == "number" and . > 0)' <<< "$artifact")"
+          digest="$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:";"")' <<< "$artifact")"
+          bytes="$(jq -er '.size_in_bytes | select(. > 0 and . <= 134217728)' <<< "$artifact")"
+          gh api "repos/$repo/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/unsigned.zip"
+          [[ "$(stat -c %s "$RUNNER_TEMP/unsigned.zip")" == "$bytes" ]]
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/unsigned.zip" | sha256sum -c -
+          export SOURCE_HEAD="$head"
+          python3 - <<'PY'
+          import hashlib, os, pathlib, re, zipfile
+          dest = pathlib.Path('verified-input')
+          dest.mkdir()
+          with zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'], 'unsigned.zip')) as z:
+              names = ['YT-unsigned.apk', 'SOURCE_SHA.txt', 'SHA256SUMS.txt']
+              assert sorted(z.namelist()) == sorted(names)
+              assert 0 < z.getinfo(names[0]).file_size <= 128 * 1024 * 1024
+              assert all(z.getinfo(n).file_size <= 1024 for n in names[1:])
+              source = z.read(names[1]).decode('ascii').strip()
+              assert source == os.environ['SOURCE_HEAD']
+              checksum = z.read(names[2]).decode('ascii')
+              expected = re.fullmatch(r'([0-9a-f]{64})  YT-unsigned\.apk\n', checksum).group(1)
+              apk = z.read(names[0])
+              assert hashlib.sha256(apk).hexdigest() == expected
+              (dest / names[0]).write_bytes(apk)
+              (dest / names[2]).write_text(checksum, encoding='ascii')
+          (dest / 'BUILD_PROVENANCE.txt').write_text(
+              'mode=reuse\nsource_run=' + os.environ['SOURCE_RUN'] +
+              '\nsource_sha=' + source + '\nmerged_sha=' + os.environ['GITHUB_SHA'] + '\n',
+              encoding='ascii')
+          PY
       - uses: actions/checkout@v4
+        if: '!inputs.source_run_id'
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
+        if: '!inputs.source_run_id'
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        if: '!inputs.source_run_id'
         with:
           gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
+        if: '!inputs.source_run_id'
         with:
           cmdline-tools-version: '12266719'
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           accept-android-sdk-licenses: 'true'
-      - name: Build unsigned production APK
-        run: gradle --no-daemon --stacktrace test lintRelease assembleRelease
+      - name: Build unsigned production APK (fallback only)
+        if: '!inputs.source_run_id'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gradle --no-daemon --stacktrace test lintDebug lintRelease assembleRelease :core:database:assembleDebugAndroidTest
+          mkdir verified-input
+          cp app/build/outputs/apk/release/app-release-unsigned.apk verified-input/YT-unsigned.apk
+          (cd verified-input && sha256sum YT-unsigned.apk > SHA256SUMS.txt)
+          printf 'mode=main-build\nsource_sha=%s\nmerged_sha=%s\n' "$GITHUB_SHA" "$GITHUB_SHA" > verified-input/BUILD_PROVENANCE.txt
+      - name: Upload Room schema (fallback)
+        if: always() && !inputs.source_run_id
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-room-schema-${{ github.run_id }}
+          path: core/database/schemas/**/*.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Transfer verified unsigned APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: verified-input/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    environment: production-signing
+    steps:
+      # Fresh runner, no source checkout or Gradle execution with signing credentials.
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: verified-input
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+      - name: Verify transferred APK and package identity
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          EXPECTED_CODE: ${{ needs.prepare.outputs.code }}
+        run: |
+          set -euo pipefail
+          cd verified-input
+          [[ "$(find . -maxdepth 1 -type f | wc -l)" == 3 ]]
+          grep -Eq '^[0-9a-f]{64}  YT-unsigned\.apk$' SHA256SUMS.txt
+          [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
+          sha256sum -c SHA256SUMS.txt
+          grep -Fx "merged_sha=$GITHUB_SHA" BUILD_PROVENANCE.txt
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          badging="$("$tools/aapt2" dump badging YT-unsigned.apk)"
+          grep -F "package: name='io.github.zzeehhqo59.yt' versionCode='$EXPECTED_CODE' versionName='$EXPECTED_VERSION'" <<< "$badging" >/dev/null
       - name: Sign and verify APK
         shell: bash
         env:
@@ -55,7 +226,7 @@ jobs:
           trap 'rm -rf "$signing_dir"' EXIT
           printf '%s' "$YT_KEYSTORE_B64" | base64 --decode > "$signing_dir/yt.jks"
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          unsigned="app/build/outputs/apk/release/app-release-unsigned.apk"
+          unsigned="verified-input/YT-unsigned.apk"
           mkdir -p release
           "$tools/zipalign" -f 4 "$unsigned" "$signing_dir/aligned.apk"
           "$tools/apksigner" sign --ks "$signing_dir/yt.jks" --ks-key-alias "$YT_KEY_ALIAS" \
@@ -67,6 +238,7 @@ jobs:
           "$tools/zipalign" -c 4 release/YT-release.apk
           (cd release && sha256sum YT-release.apk > SHA256SUMS.txt)
           printf '%s\n' "$actual" > release/CERT_SHA256.txt
+          cp verified-input/BUILD_PROVENANCE.txt release/BUILD_PROVENANCE.txt
       - name: Upload verified signed APK
         uses: actions/upload-artifact@v4
         with:

@@ -89,12 +89,40 @@ jobs:
             jq -e --arg current "$current" '.parents[0].sha == $current' <<< "$parents" >/dev/null
           fi
           [[ "$(gh api "repos/$repo/git/refs/heads/main" --jq .object.sha)" == "$merged" ]] || exit 1
-          # GITHUB_TOKEN-triggered pushes do not recursively start normal push workflows.
-          # Explicit dispatch is the supported exception. Signing stays on main.
-          for workflow in signed-release.yml android-ci.yml; do
-            runs="$(gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$merged&per_page=10")"
-            if [[ "$(jq -r '.total_count' <<< "$runs")" == 0 ]]; then
-              gh api -X POST "repos/$repo/actions/workflows/$workflow/dispatches" -f ref=main
-              echo "Dispatched $workflow for $merged"
+          # Exact reviewed push CI produced an unsigned release. Reuse only if its
+          # complete source tree matches the merged tree, excluding approval metadata.
+          # Old candidates or a changed tree use the isolated main-build fallback.
+          existing="$(gh api "repos/$repo/actions/workflows/signed-release.yml/runs?head_sha=$merged&per_page=10")"
+          [[ "$(jq -r '.total_count' <<< "$existing")" == 0 ]] || exit 0
+          source="$(gh api "repos/$repo/actions/workflows/android-ci.yml/runs?head_sha=$head&event=push&per_page=20" | jq -c --arg head "$head" --arg repo "$repo" '
+            [.workflow_runs[] | select(.head_sha == $head and .head_repository.full_name == $repo and .event == "push")]
+            | sort_by(.created_at) | last // {}')"
+          run_id="$(jq -r '.id // 0' <<< "$source")"
+          attempt="$(jq -r '.run_attempt // 0' <<< "$source")"
+          reusable=false
+          if [[ "$(jq -r '.conclusion // ""' <<< "$source")" == success && "$run_id" =~ ^[1-9][0-9]*$ ]]; then
+            artifacts="$(gh api "repos/$repo/actions/runs/$run_id/artifacts?per_page=100")"
+            name="yt-unsigned-$run_id-$attempt"
+            if jq -e --arg name "$name" '[.artifacts[] | select(.name == $name and .expired == false and (.digest // "" | test("^sha256:[0-9a-f]{64}$")))] | length == 1' <<< "$artifacts" >/dev/null; then
+              source_tree="$(gh api "repos/$repo/git/commits/$head" --jq .tree.sha)"
+              merged_tree="$(gh api "repos/$repo/git/commits/$merged" --jq .tree.sha)"
+              normalize_tree() {
+                gh api "repos/$repo/git/trees/$1?recursive=1" | jq -ce '
+                  select(.truncated == false) |
+                  [.tree[] | select(.type != "tree" and .path != ".github/release-candidate.json") |
+                    {path,mode,type,sha}] | sort_by(.path)'
+              }
+              if source_files="$(normalize_tree "$source_tree")" && merged_files="$(normalize_tree "$merged_tree")" &&
+                 [[ "$source_files" == "$merged_files" ]]; then
+                reusable=true
+              fi
             fi
-          done
+          fi
+          [[ "$(gh api "repos/$repo/git/refs/heads/main" --jq .object.sha)" == "$merged" ]] || exit 1
+          if [[ "$reusable" == true ]]; then
+            gh api -X POST "repos/$repo/actions/workflows/signed-release.yml/dispatches" -f ref=main -f 'inputs[source_run_id]'="$run_id"
+            echo "Dispatched signing-only reuse of tested release from run $run_id"
+          else
+            gh api -X POST "repos/$repo/actions/workflows/signed-release.yml/dispatches" -f ref=main
+            echo "Dispatched isolated main-build fallback (no reusable exact-tree artifact)"
+          fi

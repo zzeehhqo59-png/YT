@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -35,7 +37,35 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
       - name: Unit tests, lint and assemble
-        run: gradle --no-daemon --stacktrace test lintDebug assembleDebug :core:database:assembleDebugAndroidTest
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          tasks=(test lintDebug assembleDebug :core:database:assembleDebugAndroidTest)
+          if [[ "$EVENT" == push && "$REF" != refs/heads/main ]]; then
+            tasks+=(lintRelease assembleRelease)
+          fi
+          gradle --no-daemon --stacktrace "${tasks[@]}"
+      - name: Package tested unsigned release
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p unsigned-release
+          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned-release/YT-unsigned.apk
+          printf '%s\n' "$GITHUB_SHA" > unsigned-release/SOURCE_SHA.txt
+          (cd unsigned-release && sha256sum YT-unsigned.apk > SHA256SUMS.txt)
+      - name: Upload tested unsigned release
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: unsigned-release/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload development APK
         uses: actions/upload-artifact@v4
         with:
