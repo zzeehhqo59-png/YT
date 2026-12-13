@@ -51,6 +51,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var presentation by rememberSaveable { mutableStateOf(PlaybackPresentation.MINI.name) }
     val mode = PlaybackPresentation.valueOf(presentation).effective(playback.activeId)
     val local by library.state.collectAsStateWithLifecycle()
+    val seekSeconds by watch.seekSeconds.collectAsStateWithLifecycle()
+    val seekFailed by watch.seekSaveFailed.collectAsStateWithLifecycle()
     val searchState by search.state.collectAsStateWithLifecycle()
     val homeState by home.state.collectAsStateWithLifecycle()
     val personalized by home.personalized.collectAsStateWithLifecycle()
@@ -118,7 +120,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             onFullscreen = { presentation = if (mode == PlaybackPresentation.FULLSCREEN)
                 PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
             onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
-            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel) { video ->
+            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds) { video ->
             WatchActions(video, local, library)
         }
         return
@@ -221,6 +223,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     settingsOpen -> holder.SaveableStateProvider("settings") {
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
                             { diagnosticsOpen = true }, { settingsOpen = false }) {
+                            PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
                             RecommendationControls(recommendations)
                             BackupControls(local.loaded)
                             FeedCacheControls(home, subscriptions)

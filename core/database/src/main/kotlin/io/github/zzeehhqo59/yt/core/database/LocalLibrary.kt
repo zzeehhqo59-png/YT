@@ -105,8 +105,17 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     fun clearHistory() = write { dao.clearHistory() }
 
     fun setSaved(video: VideoSummary, kind: SavedKind, enabled: Boolean) = write {
-        if (enabled) dao.saveVideo(SavedRow(StoredVideo.from(video), kind.name, System.currentTimeMillis()))
-        else dao.removeSaved(video.id, kind.name)
+        database.withTransaction {
+            if (enabled) {
+                val opposite = when (kind) {
+                    SavedKind.LIKE -> SavedKind.DISLIKE
+                    SavedKind.DISLIKE -> SavedKind.LIKE
+                    SavedKind.WATCH_LATER -> null
+                }
+                opposite?.let { dao.removeSaved(video.id, it.name) }
+                dao.saveVideo(SavedRow(StoredVideo.from(video), kind.name, System.currentTimeMillis()))
+            } else dao.removeSaved(video.id, kind.name)
+        }
     }
     fun removeSaved(id: String, kind: SavedKind) = write { dao.removeSaved(id, kind.name) }
 

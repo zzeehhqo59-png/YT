@@ -51,6 +51,12 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private val initialQuality = viewModelScope.async { preferences.readQuality() }
     private var qualityLoaded = false
     private var preferredHeight: Int? = null
+    private val seekInterval = MutableStateFlow(10)
+    val seekSeconds = seekInterval.asStateFlow()
+    private val seekError = MutableStateFlow(false)
+    val seekSaveFailed = seekError.asStateFlow()
+    private val seekWrites = Channel<Int>(Channel.CONFLATED)
+    private var seekEdited = false
     private val qualityWrites = Channel<Int>(Channel.CONFLATED)
     private var adaptiveFallback = false
 
@@ -93,6 +99,20 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     init {
         player.addListener(listener)
+        viewModelScope.launch {
+            val saved = preferences.readSeekSeconds()
+            if (!seekEdited) seekInterval.value = saved
+            for (seconds in seekWrites) {
+                try {
+                    preferences.setSeekSeconds(seconds)
+                    seekError.value = false
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) {
+                    seekError.value = true
+                    diagnostics.report(ErrorCode.SETTINGS_WRITE, Operation.WRITE_PLAYBACK_SETTINGS)
+                }
+            }
+        }
         viewModelScope.launch {
             for (value in qualityWrites) {
                 try {
@@ -203,6 +223,13 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         return true
     }
 
+    fun selectSeekSeconds(seconds: Int) {
+        if (seconds !in PlaybackPreferences.SEEK_INTERVALS) return
+        seekEdited = true
+        seekInterval.value = seconds
+        seekWrites.trySend(seconds)
+    }
+
     fun selectSpeed(speed: Float) {
         if (speed !in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) return
         mutable.update { it.copy(speed = speed) }
@@ -273,6 +300,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         released = true
         load?.cancel()
         qualityWrites.close()
+        seekWrites.close()
         player.removeListener(listener)
         controller.release()
         super.onCleared()

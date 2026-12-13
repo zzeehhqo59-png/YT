@@ -20,12 +20,17 @@ internal fun WatchActions(video: VideoSummary, local: LibrarySnapshot, library: 
     var pickerOpen by rememberSaveable(video.id) { mutableStateOf(false) }
     LibraryStatus(local, library)
     val liked = local.contains(video.id, SavedKind.LIKE)
+    val disliked = local.contains(video.id, SavedKind.DISLIKE)
     val later = local.contains(video.id, SavedKind.WATCH_LATER)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = liked, enabled = local.loaded,
             onClick = { library.setSaved(video, SavedKind.LIKE, !liked) },
             label = { Text(stringResource(if (liked) R.string.local_liked else R.string.local_like)) },
             leadingIcon = { Icon(painterResource(R.drawable.you_like), contentDescription = null, modifier = Modifier.size(18.dp)) })
+        FilterChip(selected = disliked, enabled = local.loaded,
+            onClick = { library.setSaved(video, SavedKind.DISLIKE, !disliked) },
+            label = { Text(stringResource(R.string.local_dislike)) },
+            leadingIcon = { Icon(painterResource(R.drawable.you_dislike), contentDescription = null, modifier = Modifier.size(18.dp)) })
         FilterChip(selected = later, enabled = local.loaded,
             onClick = { library.setSaved(video, SavedKind.WATCH_LATER, !later) },
             label = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) },

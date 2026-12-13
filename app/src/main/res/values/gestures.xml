@@ -1,0 +1,7 @@
+<resources>
+    <string name="local_dislike">Dislike</string>
+    <string name="gesture_settings">Playback gestures</string>
+    <string name="gesture_double_tap">Double-tap to seek</string>
+    <string name="gesture_seconds">%1$d seconds</string>
+    <string name="gesture_save_failed">Could not save the seek interval.</string>
+</resources>

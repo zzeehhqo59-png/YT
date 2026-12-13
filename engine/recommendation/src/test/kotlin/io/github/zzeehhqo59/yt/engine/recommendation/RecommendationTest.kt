@@ -10,6 +10,18 @@ class RecommendationTest {
     private fun v(id: String, channel: String, title: String = "gaming review") =
         VideoSummary(id, title, channel, null, 60, channelUrl = "https://www.youtube.com/channel/UC" + channel)
 
+    @Test fun dislikeIsNegativeAndNotASeed() {
+        val video = v("a", "one")
+        val row = SavedRow(StoredVideo.from(video), SavedKind.DISLIKE.name, now)
+        val profile = buildProfile(LibrarySnapshot(loaded = true, saved = listOf(row)), RecommendationSettings(), now)
+        assertTrue(profile.hasSignals)
+        assertTrue(profile.seeds.isEmpty())
+        assertEquals(setOf("a"), profile.disliked)
+        assertTrue(profile.channels.values.all { it < 0 })
+        assertTrue(affinity(-8.0) < affinity(0.0))
+        assertFalse(buildProfile(LibrarySnapshot(loaded = true, saved = listOf(row)), RecommendationSettings(enabled = false), now).hasSignals)
+    }
+
     @Test fun weightedFormulaAndDecay() {
         assertEquals(80.0, RecommendationFormula.home(90.0,85.0,80.0,70.0,65.0,90.0,60.0), 0.00001)
         assertEquals(10.0, RecommendationFormula.decay(10.0, now, now), 0.001)

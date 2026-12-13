@@ -15,6 +15,7 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    testImplementation(libs.junit)
     implementation(project(":engine:recommendation"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
