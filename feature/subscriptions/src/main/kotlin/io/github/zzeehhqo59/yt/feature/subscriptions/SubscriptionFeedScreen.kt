@@ -37,6 +37,7 @@ import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
 import io.github.zzeehhqo59.yt.designsystem.VideoCard
 import io.github.zzeehhqo59.yt.engine.recommendation.RecommendationSettings
 import io.github.zzeehhqo59.yt.engine.recommendation.rankSubscriptionShelf
+import io.github.zzeehhqo59.yt.engine.recommendation.prioritizeSubscribedChannels
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +73,7 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
     val rawFeed by vm.state.collectAsStateWithLifecycle()
     val matchingFeed = if (rawFeed.channelIds == ids) rawFeed else SubscriptionFeedState(total = ids.size, loading = ids.isNotEmpty())
     val feed = if (showMembers) matchingFeed else matchingFeed.copy(items = matchingFeed.items.filterNot { it.membersOnly })
-    LaunchedEffect(snapshot.loaded, ids) { if (snapshot.loaded) vm.open(ids) }
+    LaunchedEffect(snapshot.loaded, ids) { if (snapshot.loaded) vm.open(ids, prioritizeSubscribedChannels(snapshot, recommendations)) }
     LaunchedEffect(snapshot.loaded, selected) { if (snapshot.loaded && selected == null) selectedId = null }
     LaunchedEffect(snapshot.loaded, channels.map { it.id }, feed.generation) {
         if (snapshot.loaded) vm.repairAvatars(channels, library)
@@ -143,7 +144,7 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
             val offset = collapsedPx.roundToInt().coerceIn(0, child.height)
             layout(child.width, child.height - offset) { child.placeRelative(0, -offset) }
         }
-        PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = vm::refresh,
+        PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = { vm.refresh(prioritizeSubscribedChannels(snapshot, recommendations)) },
             modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)) {
