@@ -1,0 +1,9 @@
+<resources>
+    <string name="shorts_empty">No confirmed Shorts found. Try another batch.</string>
+    <string name="shorts_retry">Try again</string>
+    <string name="shorts_more">More Shorts</string>
+    <string name="shorts_refresh">Refresh Shorts</string>
+    <string name="shorts_limited">Too many requests. Try again after a minute.</string>
+    <string name="shorts_play">Play</string>
+    <string name="shorts_error">Could not play this Short</string>
+</resources>
