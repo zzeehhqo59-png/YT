@@ -26,7 +26,11 @@ data class VideoCardAction(val label: String, val enabled: Boolean = true, val r
 val LocalVideoCardActions = staticCompositionLocalOf<(VideoSummary) -> List<VideoCardAction>> { { emptyList() } }
 
 @Composable
-fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, compact: Boolean = false, progress: Float? = null, open: () -> Unit) {
+fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, open: () -> Unit) =
+    VideoCard(video, onChannel, compact = false, open = open)
+
+@Composable
+fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, compact: Boolean, progress: Float? = null, open: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(if (compact) Modifier.clip(MaterialTheme.shapes.medium) else Modifier).clickable(onClick = open)
