@@ -26,6 +26,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
 import io.github.zzeehhqo59.yt.feature.watch.WatchPhase
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
+import io.github.zzeehhqo59.yt.feature.watch.applyCaptionAppearance
 import io.github.zzeehhqo59.yt.feature.watch.messageResource
 import kotlinx.coroutines.delay
 
@@ -128,7 +129,7 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                     subtitleView?.setBottomPaddingFraction(.22f)
                     this.player = player
                 }
-            }, update = { it.player = player }, onReset = null, onRelease = { it.player = null },
+            }, update = { it.player = player; applyCaptionAppearance(it, playback) }, onReset = null, onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize())
             Box(Modifier.matchParentSize().clickable(onClick = toggle))
         }
