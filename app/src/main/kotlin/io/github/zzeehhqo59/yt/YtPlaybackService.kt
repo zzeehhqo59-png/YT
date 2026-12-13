@@ -46,6 +46,8 @@ class YtPlaybackService : MediaSessionService(), ViewModelStoreOwner {
                         .remove(Player.COMMAND_SET_MEDIA_ITEM)
                         .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
                         .remove(Player.COMMAND_STOP)
+                        .remove(Player.COMMAND_SET_REPEAT_MODE)
+                        .remove(Player.COMMAND_SET_SHUFFLE_MODE)
                         .build()
                     return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                         .setAvailablePlayerCommands(commands).build()
