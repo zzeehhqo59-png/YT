@@ -3,4 +3,5 @@
     <string name="watch_pip">หน้าต่างลอย</string>
     <string name="watch_play_next">เล่นถัดไป</string>
     <string name="watch_add_queue">เพิ่มเข้าคิว</string>
+    <string name="watch_audio_unavailable">ไม่มีสตรีมเสียงแยก แตะเล่นเพื่อรับชมวิดีโอ</string>
 </resources>
