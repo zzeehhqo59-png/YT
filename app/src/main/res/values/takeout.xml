@@ -1,17 +1,10 @@
 <resources>
     <string name="takeout_title">Google Takeout</string>
-    <string name="takeout_privacy">Import YouTube history, subscriptions, saved videos, playlists and music from ZIP archives on this device. No account or upload is required.</string>
-    <string name="takeout_select">Select ZIP, CSV, JSON or HTML data files</string>
-    <string name="takeout_confirm">Review Takeout import</string>
-    <string name="takeout_skipped">Files read: %1$d · Files skipped: %2$d · Rows skipped: %3$d</string>
-    <string name="takeout_merge">Existing local data is preserved. Only new records are added. Search history retains the latest 100 queries. Play history has no reliable watch duration.</string>
     <string name="takeout_empty">No supported subscription records found in this file.</string>
     <string name="takeout_invalid">Could not read this archive. Check the ZIP format, file size or export language.</string>
-    <string name="takeout_imported">Takeout data merged into your local library.</string>
     <string name="takeout_index_only">This file contains only the archive index, not subscription records.</string>
-    <string name="takeout_failures">Unreadable data files: %1$d · Unreadable archives: %2$d. Supported data from other files is kept.</string>
     <string name="takeout_auto_help">Import subscriptions from Google Takeout ZIP or CSV, or NewPipe JSON. Existing channels are kept.</string>
-    <string name="takeout_auto_busy">Importing supported data…</string>
     <string name="takeout_auto_done">Imported %1$d new channels.</string>
     <string name="takeout_auto_existing">No new channels. These subscriptions are already in your library.</string>
+    <string name="takeout_write_failed">Could not save %1$d channels.</string>
 </resources>
