@@ -13,4 +13,5 @@
     <string name="channel_v2_verified">Verified channel</string>
     <string name="channel_v2_back">Back</string>
     <string name="channel_v2_featured">Recent from this channel</string>
+    <string name="channel_v2_playlists">Playlists</string>
 </resources>
