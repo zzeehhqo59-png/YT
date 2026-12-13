@@ -94,7 +94,17 @@ internal fun PlaybackQueueSheet(watch: WatchViewModel, close: () -> Unit) {
                 if (thai) "แนะนำคลิปถัดไปเมื่อคิวหมด" else "Related videos after the queue ends",
                 prefs.autoplay) { watch.setAdvanced(prefs.copy(autoplay = it)) }
             HorizontalDivider()
-            if (rows.isEmpty()) Text(if (thai) "ยังไม่มีคลิปในคิว" else "No upcoming videos", style = MaterialTheme.typography.bodyMedium)
+            val next = watch.upcoming()
+            if (rows.isEmpty()) {
+                if (next == null) Text(if (thai) "ยังไม่มีคลิปในคิว" else "No upcoming videos", style = MaterialTheme.typography.bodyMedium)
+                else {
+                    Text(if (thai) "คลิปถัดไปจากระบบแนะนำ" else "Suggested next", style = MaterialTheme.typography.labelMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PlaylistCover(next.thumbnailUrl, Modifier.width(100.dp).aspectRatio(16f / 9f))
+                        Text(next.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 20.dp)) {
                 itemsIndexed(rows, key = { _, video -> video.id }) { index, video ->
@@ -106,8 +116,7 @@ internal fun PlaybackQueueSheet(watch: WatchViewModel, close: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = close, modifier = Modifier.weight(1f)) { Text(if (thai) "ปิด" else "Close") }
-                Button(onClick = { watch.next(); close() }, enabled = rows.isNotEmpty() ||
-                    (prefs.autoplay && state.related.any { !it.isShort && !it.membersOnly }),
+                Button(onClick = { watch.next(); close() }, enabled = next != null,
                     modifier = Modifier.weight(1f)) { Text(if (thai) "เล่นถัดไป" else "Next") }
             }
         }
