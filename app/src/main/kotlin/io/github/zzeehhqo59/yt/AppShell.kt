@@ -241,9 +241,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 Destination.SHORTS -> holder.SaveableStateProvider("shorts") {
                     ShortsScreen(shortsFeed, playback, watch.player, watch::openShort,
                         watch::prefetchShort, watch::togglePlayback, shorts::more, shorts::refresh,
-                        onNoClip = watch::leaveShorts) { video ->
+                        onNoClip = watch::leaveShorts, onChannel = ::openChannel) { video ->
                         ShortActions(video, local, library,
-                            channel = { video.channelUrl?.let(::openChannel) },
                             save = { pickerVideo = video })
                     }
                 }
