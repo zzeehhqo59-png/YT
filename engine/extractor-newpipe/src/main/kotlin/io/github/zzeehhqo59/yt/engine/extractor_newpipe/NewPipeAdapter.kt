@@ -34,6 +34,10 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     }
     private val mapper by lazy { VideoMapper(service) }
 
+    override suspend fun suggestions(query: String): List<String> = runProvider {
+        service.suggestionExtractor.suggestionList(query.trim()).filter { it.isNotBlank() }.distinct().take(10)
+    }
+
     override suspend fun search(query: String, continuation: String?): VideoPage = runProvider {
         val scope = "search:" + query.trim()
         val extractor = service.getSearchExtractor(query.trim(), listOf("videos"), "")
