@@ -1,0 +1,6 @@
+<resources>
+    <string name="watch_audio_only">เฉพาะเสียง</string>
+    <string name="watch_pip">หน้าต่างลอย</string>
+    <string name="watch_play_next">เล่นถัดไป</string>
+    <string name="watch_add_queue">เพิ่มเข้าคิว</string>
+</resources>
