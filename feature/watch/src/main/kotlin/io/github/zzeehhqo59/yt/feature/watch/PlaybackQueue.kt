@@ -15,7 +15,14 @@ internal class PlaybackQueue {
         while (recent.size > 200) recent.remove(recent.first())
     }
     fun add(video: VideoSummary, activeId: String?, next: Boolean = false): Boolean {
-        if (video.id == activeId || rows.size >= 500 || rows.any { it.id == video.id }) return false
+        if (video.id == activeId) return false
+        val existing = rows.indexOfFirst { it.id == video.id }
+        if (existing >= 0) {
+            if (!next || existing == 0) return false
+            rows.add(0, rows.removeAt(existing))
+            return true
+        }
+        if (rows.size >= 500) return false
         if (next) rows.add(0, video) else rows.add(video)
         return true
     }
