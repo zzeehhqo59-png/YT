@@ -11,12 +11,27 @@ import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import kotlinx.coroutines.flow.first
 import java.io.IOException
 
+data class AdvancedPlaybackPreferences(val background: Boolean = true, val autoPip: Boolean = false, val autoplay: Boolean = false)
+
 data class CaptionAppearance(val size: Int = 100, val color: Int = -1, val background: Int = 75, val opacity: Int = 100)
 data class CaptionDefaults(val enabled: Boolean = false, val language: String? = null)
 
  /** Store a resolution, not an extractor-specific stream ID. Absent means Auto. */
 class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticStore) {
     private val store = context.applicationContext.settingsStore
+    private val background = booleanPreferencesKey("background_playback")
+    private val autoPip = booleanPreferencesKey("auto_pip")
+    private val autoplay = booleanPreferencesKey("autoplay_related")
+    suspend fun readAdvanced(): AdvancedPlaybackPreferences = try {
+        val p = store.data.first()
+        AdvancedPlaybackPreferences(p[background] ?: true, p[autoPip] ?: false, p[autoplay] ?: false)
+    } catch (_: IOException) {
+        diagnostics.report(ErrorCode.SETTINGS_READ, Operation.READ_PLAYBACK_SETTINGS)
+        AdvancedPlaybackPreferences()
+    }
+    suspend fun setAdvanced(value: AdvancedPlaybackPreferences) {
+        store.edit { p -> p[background] = value.background; p[autoPip] = value.autoPip; p[autoplay] = value.autoplay }
+    }
     private val quality = intPreferencesKey("preferred_video_height")
     private val seekSeconds = intPreferencesKey("double_tap_seek_seconds")
 
