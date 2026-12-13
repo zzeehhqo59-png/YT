@@ -75,7 +75,7 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 this.player = player
             }
-        }, update = { it.player = player }, onReset = null, onRelease = { it.player = null },
+        }, update = { it.player = player; applyCaptionAppearance(it, state) }, onReset = null, onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize())
         PlayerGestureLayer(Modifier.matchParentSize(),
             tap = { controls = !controls; interaction++ },
