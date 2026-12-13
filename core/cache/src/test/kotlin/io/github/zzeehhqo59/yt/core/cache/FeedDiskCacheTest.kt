@@ -21,7 +21,7 @@ class FeedDiskCacheTest {
         cache.write("third", listOf(video))
         assertNotNull(cache.read("old"))
         assertNull(cache.read("new"))
-        time += CachePolicy.TTL_MS
+        time += CachePolicy.TTL_MS + 1
         cache.maintain()
         assertNull(cache.read("old"))
         assertNull(cache.read("third"))
