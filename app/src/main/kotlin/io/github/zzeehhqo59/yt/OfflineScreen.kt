@@ -20,6 +20,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
+internal fun preferredOfflineChoice(choices: List<OfflineChoice>, preferred: Int): OfflineChoice? {
+    if (preferred == 0) return choices.firstOrNull { it.audioOnly }
+    return choices.filter { !it.audioOnly && (it.height ?: Int.MAX_VALUE) <= preferred }.maxByOrNull { it.height ?: 0 }
+        ?: choices.filterNot { it.audioOnly }.minByOrNull { it.height ?: Int.MAX_VALUE }
+}
+
 @Composable
 internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore, close: () -> Unit,
                                  queued: (Int) -> Unit) {
@@ -42,7 +48,7 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
                 valid.size == 1 -> offlineChoices(AppGraph.extractor.playback(valid.first().id))
                 else -> listOf(OfflineChoice(360), OfflineChoice(480), OfflineChoice(720), OfflineChoice(1080), OfflineChoice(null, true))
             }
-            selected = choices.firstOrNull { it.height == 720 } ?: choices.firstOrNull()
+            selected = preferredOfflineChoice(choices, store.defaultQuality.value)
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { error = true }
         finally { loading = false }
