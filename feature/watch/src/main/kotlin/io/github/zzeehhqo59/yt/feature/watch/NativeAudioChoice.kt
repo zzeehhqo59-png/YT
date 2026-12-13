@@ -36,3 +36,27 @@ internal fun chooseNativeAudio(player: Player, choice: NativeAudioChoice?) {
     if (choice != null) builder.setOverrideForType(TrackSelectionOverride(choice.group.mediaTrackGroup, choice.index))
     player.trackSelectionParameters = builder.build()
 }
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun nativeCaptionChoices(player: Player): List<NativeAudioChoice> =
+    player.currentTracks.groups.flatMapIndexed { groupIndex, group ->
+        if (group.type != C.TRACK_TYPE_TEXT) emptyList() else
+            (0 until group.length).filter { group.isTrackSupported(it) }.map { index ->
+                val format = group.getTrackFormat(index)
+                val language = format.language?.takeIf { it.isNotBlank() && it != "und" }
+                val label = format.label?.takeIf { it.isNotBlank() }
+                    ?: language?.let { Locale.forLanguageTag(it).getDisplayName(Locale.getDefault()).ifBlank { it } }
+                    ?: "CC ${groupIndex + 1}"
+                NativeAudioChoice("native-cc:$groupIndex:$index", label, language, group, index)
+            }
+    }
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun chooseNativeCaption(player: Player, choice: NativeAudioChoice?) {
+    val builder = player.trackSelectionParameters.buildUpon()
+        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, choice == null)
+        .setPreferredTextLanguage(choice?.language)
+    if (choice != null) builder.setOverrideForType(TrackSelectionOverride(choice.group.mediaTrackGroup, choice.index))
+    player.trackSelectionParameters = builder.build()
+}
