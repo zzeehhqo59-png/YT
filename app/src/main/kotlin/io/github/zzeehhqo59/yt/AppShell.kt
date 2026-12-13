@@ -78,6 +78,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var contentSaveFailed by remember { mutableStateOf(false) }
     fun visible(items: List<VideoSummary>) = if (showMembers) items else items.filterNot { it.membersOnly }
     val seekSeconds by watch.seekSeconds.collectAsStateWithLifecycle()
+    val captionDefaults by watch.captionDefaults.collectAsStateWithLifecycle()
     val seekFailed by watch.seekSaveFailed.collectAsStateWithLifecycle()
     val searchState by search.state.collectAsStateWithLifecycle()
     val homeState by home.state.collectAsStateWithLifecycle()
@@ -160,6 +161,11 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         playlistTarget = id
         playlistsOpen = true
     }
+    fun backSettings() {
+        if (settingsPage == "caption_style") settingsPage = "captions"
+        else if (settingsPage != null) settingsPage = null
+        else settingsOpen = false
+    }
     fun back() {
         when {
             mode != PlaybackPresentation.MINI -> presentation = mode.back().name
@@ -168,7 +174,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             playlistsOpen -> closePlaylists()
             libraryOpen != null -> libraryOpen = null
             diagnosticsOpen -> diagnosticsOpen = false
-            settingsOpen -> if (settingsPage != null) settingsPage = null else settingsOpen = false
+            settingsOpen -> backSettings()
         }
     }
 
@@ -319,6 +325,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             "general" -> stringResource(io.github.zzeehhqo59.yt.feature.profile.R.string.profile_general)
                             "playback" -> stringResource(R.string.gesture_settings)
                             "captions" -> stringResource(R.string.caption_style_title)
+                            "caption_style" -> stringResource(R.string.caption_style_detail)
                             "recommendations" -> stringResource(R.string.rec_title)
                             "data" -> stringResource(R.string.backup_title)
                             "storage" -> stringResource(R.string.cache_title)
@@ -326,12 +333,16 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             else -> null
                         }
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
-                            { diagnosticsOpen = true }, { if (settingsPage != null) settingsPage = null else settingsOpen = false },
+                            { diagnosticsOpen = true }, ::backSettings,
                             page = settingsPage, pageTitle = pageTitle, onPageChange = { settingsPage = it }) {
                             SettingsGroup("playback", stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
                                 PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
                             }
                             SettingsGroup("captions", stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
+                                CaptionPreferenceControls(playback.captionAppearance, captionDefaults, watch::selectCaptionDefaults,
+                                    { settingsPage = "caption_style" }, playback.languageSaveFailed)
+                            }
+                            SettingsGroup("caption_style", stringResource(R.string.caption_style_detail), rootVisible = false) {
                                 CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance)
                             }
                             SettingsGroup("recommendations", stringResource(R.string.rec_title), keywords = "members membership recommendations reset สมาชิก แนะนำ เนื้อหา รีเซ็ต") {
