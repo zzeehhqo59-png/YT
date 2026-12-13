@@ -37,7 +37,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
                  open: (VideoSummary, Boolean) -> Unit, prefetch: (String) -> Unit,
                  toggle: () -> Unit, more: () -> Unit, refresh: () -> Unit,
                  onNoClip: () -> Unit,
-                 onChannel: (String) -> Unit, onSettings: () -> Unit = {}, onDescription: () -> Unit = {}, onComments: () -> Unit = {},
+                 onChannel: (String) -> Unit, onSettings: () -> Unit = {}, onDescription: () -> Unit = {}, onComments: () -> Unit = {}, initialVideoId: String? = null,
                  actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val items = feed.items
     if (items.isEmpty()) {
@@ -55,7 +55,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
         }
         return
     }
-    val pager = rememberPagerState { items.size }
+    val pager = rememberPagerState(initialPage = items.indexOfFirst { it.id == initialVideoId }.coerceAtLeast(0)) { items.size }
     val index = pager.settledPage
     val current = items.getOrNull(index)
     var previousPage by remember { mutableIntStateOf(-1) }

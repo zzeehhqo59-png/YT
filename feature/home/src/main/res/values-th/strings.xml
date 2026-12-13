@@ -13,4 +13,5 @@
     <string name="channel_v2_verified">ช่องที่ได้รับการยืนยัน</string>
     <string name="channel_v2_back">ย้อนกลับ</string>
     <string name="channel_v2_featured">เนื้อหาล่าสุดจากช่องนี้</string>
+    <string name="channel_v2_playlists">เพลย์ลิสต์</string>
 </resources>

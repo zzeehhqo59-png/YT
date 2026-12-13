@@ -124,6 +124,7 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
         if (enabled) dao.saveSubscription(SubscriptionRow.from(channel, url, System.currentTimeMillis()))
         else removeSubscription(channel.id)
     }
+    fun fillSubscriptionAvatar(id: String, avatar: String) = write { dao.fillSubscriptionAvatar(id, avatar) }
     fun unsubscribe(id: String) = write { removeSubscription(id) }
     private suspend fun removeSubscription(id: String) = database.withTransaction {
         database.groups().touchGroupsForChannel(id, System.currentTimeMillis())

@@ -8,7 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import java.util.Locale
 
 internal data class NativeAudioChoice(val id: String, val label: String, val language: String?,
-                                     val group: Tracks.Group, val index: Int) {
+                                     val group: Tracks.Group, val index: Int, val original: Boolean = false) {
     val selected: Boolean get() = group.isTrackSelected(index)
 }
 
@@ -22,7 +22,8 @@ internal fun nativeAudioChoices(player: Player): List<NativeAudioChoice> =
                 val label = format.label?.takeIf { it.isNotBlank() }
                     ?: language?.let { Locale.forLanguageTag(it).getDisplayName(Locale.getDefault()).ifBlank { it } }
                     ?: "Audio ${groupIndex + 1}"
-                NativeAudioChoice("native:$groupIndex:$index", label, language, group, index)
+                NativeAudioChoice("native:$groupIndex:$index", label, language, group, index,
+                    original = format.label?.let { it.contains("(original)", true) || it.contains("ต้นฉบับ") || it.equals("original", true) } == true)
             }
     }.groupBy { it.language to it.label }.values.map { candidates ->
         candidates.firstOrNull { it.selected } ?: candidates.first()

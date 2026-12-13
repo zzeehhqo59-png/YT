@@ -66,7 +66,7 @@ internal object StreamMapper {
         info.videoStreams.orEmpty().filterNot { it.isVideoOnly }.forEach { add(it, false) }
         info.videoOnlyStreams.orEmpty().forEach { add(it, true) }
         val fixed = candidates.sortedWith(compareByDescending<PlaybackOption> { it.height }
-             .thenBy { if (audioTracks.size > 1) it.kind != SourceKind.MERGED else it.kind != SourceKind.PROGRESSIVE }
+             .thenBy { if (audioTracks.any { track -> track.original } || audioTracks.size > 1) it.kind != SourceKind.MERGED else it.kind != SourceKind.PROGRESSIVE }
             .thenByDescending { it.id.contains(":mp4:") })
             .distinctBy { it.height }
         val manifests = buildList {

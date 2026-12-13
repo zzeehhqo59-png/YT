@@ -23,7 +23,8 @@ data class SubscriptionFeedState(
     val failed: Int = 0,
     val cached: Boolean = false,
     val hasMore: Boolean = false,
-    val channelIds: List<String> = emptyList()
+    val channelIds: List<String> = emptyList(),
+    val generation: Int = 0
 )
 
 internal fun chronological(items: List<VideoSummary>): List<VideoSummary> =
@@ -38,8 +39,10 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     private val visited = linkedSetOf<String>()
     private val failures = linkedSetOf<String>()
     private var ids = emptyList<String>()
+    private var fetchOrder = emptyList<String>()
     private var job: Job? = null
     private var lastLoad = 0L
+    private var generation = 0
     private var opened = false
     private var clearing = false
     private var reopen = false
@@ -47,11 +50,13 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     private val mutable = MutableStateFlow(SubscriptionFeedState())
     val state = mutable.asStateFlow()
 
-    fun open(channelIds: List<String>) {
+    fun open(channelIds: List<String>, priority: List<String> = channelIds) {
         val next = channelIds.distinct().sorted()
+        fetchOrder = (priority.filter { it in next } + next).distinct()
         if (clearing) { ids = next; reopen = true; return }
         if (opened && ids == next) return
         opened = true
+        generation++
         job?.cancel()
         ids = next
         entries.clear(); visited.clear(); failures.clear()
@@ -59,9 +64,11 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         load(force = false)
     }
 
-    fun refresh() {
+    fun refresh(priority: List<String> = fetchOrder) {
         if (clearing) return
+        fetchOrder = (priority.filter { it in ids } + ids).distinct()
         job?.cancel()
+        generation++
         visited.clear(); failures.clear()
         // Keep visible entries while new first pages arrive; never carry over old tokens.
         entries.replaceAll { _, entry -> entry.copy(token = null, cached = true) }
@@ -89,7 +96,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
             entries.values.any { it.cached && it.items.isNotEmpty() },
             ids.any { it !in visited } || entries.any { (id, entry) ->
                 id !in failures && (entry.token != null || entry.cached)
-            }, ids)
+            }, ids, generation)
     }
 
     private fun load(force: Boolean) {
@@ -99,7 +106,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         publish(true)
         job = viewModelScope.launch {
             try {
-                val pending = selected.filter { it !in visited }.take(8)
+                val pending = fetchOrder.filter { it in selected && it !in visited }.take(8)
                 val paging = pending.isEmpty()
                 val targets = if (!paging) pending else entries.entries.filter {
                     it.key !in failures && (it.value.token != null || it.value.cached)
@@ -133,14 +140,15 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
                         val page = provider.uploads(id, token)
                         ensureActive()
                         if (ids != selected) return@launch
-                        val rows = if (token == null) page.items else previous.orEmptyItems() + page.items
+                        val owned = page.items.map { video -> if (video.channelUrl.isNullOrBlank()) video.copy(channelUrl = "https://www.youtube.com/channel/$id") else video }
+                        val rows = if (token == null) owned else previous.orEmptyItems() + owned
                         val merged = chronological(rows)
                         entries[id] = Entry(merged.take(CachePolicy.MAX_ITEMS),
                             page.continuation?.takeUnless { it == token || page.items.isEmpty() || merged.size >= CachePolicy.MAX_ITEMS }, false)
                         visited.add(id)
                         failures.remove(id)
                         if (token == null) try {
-                            diskLock.withLock { withContext(Dispatchers.IO) { disk.write(id, page.items) } }
+                            diskLock.withLock { withContext(Dispatchers.IO) { disk.write(id, owned) } }
                         } catch (cancel: CancellationException) { throw cancel }
                         catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
                     } catch (cancel: CancellationException) { throw cancel }
@@ -167,6 +175,23 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
             } finally {
                 if (isActive && ids == selected) publish(false)
             }
+        }
+    }
+
+    suspend fun repairAvatars(rows: List<io.github.zzeehhqo59.yt.core.database.SubscriptionRow>, library: io.github.zzeehhqo59.yt.core.database.LocalLibrary) {
+        for (row in rows.filter { it.avatarUrl.isNullOrBlank() }) {
+            while (state.value.loading) delay(150)
+            val fromFeed = entries[row.id]?.items?.firstNotNullOfOrNull { it.channelAvatarUrl?.takeIf { url -> url.isNotBlank() } }
+            if (fromFeed != null) { library.fillSubscriptionAvatar(row.id, fromFeed); continue }
+            try {
+                val info = provider.channel("https://www.youtube.com/channel/" + row.id)
+                if (info.id == row.id) info.avatarUrl?.takeIf { it.startsWith("https://") }?.let { library.fillSubscriptionAvatar(row.id, it) }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                val kind = (error as? ExtractionFailure)?.kind
+                if (kind == FailureKind.NETWORK || kind == FailureKind.RATE_LIMITED) break
+            }
+            delay(500)
         }
     }
 

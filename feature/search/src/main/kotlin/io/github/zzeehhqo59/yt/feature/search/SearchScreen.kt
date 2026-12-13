@@ -31,6 +31,14 @@ import io.github.zzeehhqo59.yt.designsystem.VideoCard
 fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Unit,
                  loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
                  recent: List<String> = emptyList(), removeRecent: (String) -> Unit = {}, clearRecent: () -> Unit = {}) {
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
+    val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
+    pendingDelete?.let { query ->
+        AlertDialog(onDismissRequest = { pendingDelete = null }, shape = MaterialTheme.shapes.extraLarge,
+            title = { Text(query) }, text = { Text(if (thai) "นำออกจากประวัติการค้นหาใช่ไหม" else "Remove from search history?") },
+            confirmButton = { TextButton(onClick = { pendingDelete = null; removeRecent(query) }) { Text(if (thai) "ลบ" else "Remove") } },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text(if (thai) "ยกเลิก" else "Cancel") } })
+    }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val requester = remember { FocusRequester() }
@@ -65,17 +73,12 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                         }
                     }
                     items(recent, key = { "recent:" + it }) { query ->
-                        var menu by remember { mutableStateOf(false) }
                         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                             Text(query, Modifier.fillMaxWidth().combinedClickable(
                                 onClick = { edit(query); focus.clearFocus(); keyboard?.hide(); submit() },
-                                onLongClick = { menu = true },
+                                onLongClick = { pendingDelete = query },
                                 onLongClickLabel = stringResource(R.string.recent_remove)
                             ).padding(horizontal = 12.dp, vertical = 16.dp), maxLines = 2)
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.recent_remove)) },
-                                    onClick = { menu = false; removeRecent(query) })
-                            }
                         }
                     }
                 }
@@ -86,10 +89,10 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                     items(suggestions, key = { "suggestion:" + it }) { suggestion ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { edit(suggestion); focus.clearFocus(); keyboard?.hide(); submit() },
-                                modifier = Modifier.weight(1f)) {
-                                Text(suggestion, Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
+                            Text(suggestion, Modifier.weight(1f).combinedClickable(
+                                onClick = { edit(suggestion); focus.clearFocus(); keyboard?.hide(); submit() },
+                                onLongClick = if (suggestion in recent) ({ pendingDelete = suggestion }) else null
+                            ).padding(horizontal = 12.dp, vertical = 16.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             TextButton(onClick = { edit(suggestion); requester.requestFocus(); keyboard?.show() }) {
                                 Text("↖")
                             }

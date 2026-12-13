@@ -87,7 +87,8 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
                         QualityRadio("${value}×", state.speed == value) { speed(value); close() }
                     }
                     3 -> {
-                        QualityRadio(stringResource(R.string.watch_audio_default), state.selectedAudioId == null && player.trackSelectionParameters.overrides.isEmpty()) { audio(null); close() }
+                        if (state.audioChoices.none { it.original } && manifestAudio.none { it.original })
+                            QualityRadio(stringResource(R.string.watch_audio_default), state.selectedAudioId == null && player.trackSelectionParameters.overrides.isEmpty()) { audio(null); close() }
                         manifestAudio.forEach { track -> QualityRadio(track.label, track.selected) { audio(track.id); close() } }
                         if (manifestAudio.isEmpty()) state.audioChoices.forEach { track ->
                             val label = if (track.original) stringResource(R.string.watch_track_original, track.label) else track.label

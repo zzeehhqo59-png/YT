@@ -33,6 +33,7 @@ import io.github.zzeehhqo59.yt.feature.profile.SettingsSection
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
+import io.github.zzeehhqo59.yt.feature.shorts.ShortsFeedState
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsFeedViewModel
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedScreen
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedViewModel
@@ -68,6 +69,10 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var playlistsOpen by rememberSaveable { mutableStateOf(false) }
     var playlistTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var channelStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var channelShortId by rememberSaveable { mutableStateOf<String?>(null) }
+    var channelShortReturnTab by rememberSaveable { mutableStateOf("shorts") }
+    var channelShortSeed by remember { mutableStateOf<VideoSummary?>(null) }
+    var channelShortOrder by remember { mutableStateOf(emptyList<VideoSummary>()) }
     var presentation by rememberSaveable { mutableStateOf(PlaybackPresentation.MINI.name) }
     val mode = PlaybackPresentation.valueOf(presentation).effective(playback.activeId)
     val local by library.state.collectAsStateWithLifecycle()
@@ -91,7 +96,9 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val destination = Destination.valueOf(selected)
     val channelUrl = channelStack.lastOrNull()
     val settingsVisible = destination == Destination.PROFILE && settingsOpen && channelUrl == null && !searchOpen && !diagnosticsOpen && libraryOpen == null && !playlistsOpen
-    val shortsVisible = mode == PlaybackPresentation.MINI && destination == Destination.SHORTS && channelUrl == null && !searchOpen
+    val globalShortsVisible = mode == PlaybackPresentation.MINI && destination == Destination.SHORTS && channelUrl == null && !searchOpen
+    val channelShortsVisible = mode == PlaybackPresentation.MINI && channelUrl != null && channelShortId != null && !searchOpen
+    val shortsVisible = globalShortsVisible || channelShortsVisible
     val shortsFeed by shorts.state.collectAsStateWithLifecycle()
     val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
     LaunchedEffect(shortsVisible, thai) {
@@ -102,8 +109,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             watch.leaveShorts()
         }
     }
-    LifecycleStartEffect(shortsVisible, thai) {
-        if (shortsVisible) shorts.activate(thai) else shorts.deactivate()
+    LifecycleStartEffect(globalShortsVisible, thai) {
+        if (globalShortsVisible) shorts.activate(thai) else shorts.deactivate()
         onStopOrDispose {
             shorts.deactivate()
             watch.clearPrefetch()
@@ -120,7 +127,32 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         holder.removeState("search")
         searchOpen = true
     }
+    LaunchedEffect(channelUrl) { if (channelUrl != null) channel.open(channelUrl) }
+    LaunchedEffect(channelShortsVisible, header.channel?.id) {
+        if (channelShortsVisible && header.url == channelUrl && header.tab != "shorts") channel.selectTab("shorts")
+    }
+    fun closeChannelShorts() {
+        channelShortId?.let { holder.removeState("channel-short:" + it) }
+        channelShortId = null
+        channelShortSeed = null
+        channelShortOrder = emptyList()
+        commentsVideo = null
+        watch.leaveShorts()
+        channel.selectTab(channelShortReturnTab)
+    }
+    fun openChannelShort(video: VideoSummary) {
+        channelShortReturnTab = header.tab
+        channelShortSeed = video.copy(isShort = true)
+        channelShortOrder = visible((if (header.tab == "shorts") feed.items else header.shelves["shorts"].orEmpty()).filter { it.isShort })
+        if (channelShortOrder.none { it.id == video.id }) channelShortOrder = listOf(video.copy(isShort = true)) + channelShortOrder
+        channelShortId = video.id
+        channel.selectTab("shorts")
+    }
     fun clearChannels() {
+        channelShortId?.let { holder.removeState("channel-short:" + it) }
+        channelShortId = null
+        channelShortSeed = null
+        channelShortOrder = emptyList()
         channelStack.forEach { holder.removeState("channel:" + it) }
         channelStack = arrayListOf()
     }
@@ -137,6 +169,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     }
     fun openChannel(url: String) {
         if (!validChannel(url)) return
+        if (channelShortId != null) closeChannelShorts()
         presentation = PlaybackPresentation.MINI.name
         if (channelStack.lastOrNull() == url) return
         val existing = channelStack.indexOf(url)
@@ -170,6 +203,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     fun back() {
         when {
             mode != PlaybackPresentation.MINI -> presentation = mode.back().name
+            channelShortId != null -> closeChannelShorts()
             channelUrl != null -> backChannel()
             searchOpen -> endSearch()
             playlistsOpen -> closePlaylists()
@@ -240,7 +274,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             } else Spacer(Modifier.fillMaxWidth().statusBarsPadding())
         },
         bottomBar = {
-            if (!settingsVisible) Column {
+            if (!settingsVisible && !channelShortsVisible) Column {
                 if (playback.activeId != null && !shortsVisible && !watch.isShortSession) MiniPlayer(playback, watch.player,
                     expand = { presentation = PlaybackPresentation.WATCH.name },
                     toggle = watch::togglePlayback,
@@ -264,13 +298,47 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (channelUrl != null) {
-                LaunchedEffect(channelUrl) { channel.open(channelUrl) }
+            if (channelShortsVisible) {
+                val seed = channelShortSeed
+                val candidates = if (header.url == channelUrl) visible((header.shelves["shorts"].orEmpty() +
+                    (if (header.tab == "shorts") feed.items.filter { it.isShort } else emptyList())).distinctBy { it.id }) else emptyList()
+                val available = (channelShortOrder + listOfNotNull(seed) + candidates).distinctBy { it.id }
+                val clips = visible(available)
+                LaunchedEffect(channelShortId, available.map { it.id }) {
+                    channelShortOrder = available.take(300)
+                }
+                holder.SaveableStateProvider("channel-short:" + channelShortId) {
+                    var shortSettings by remember(playback.activeId) { mutableStateOf(false) }
+                    var shortDescription by remember(playback.activeId) { mutableStateOf(false) }
+                    ShortsScreen(ShortsFeedState(clips, feed.loading || feed.loadingMore, feed.error?.code,
+                        limited = feed.error?.kind == io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind.RATE_LIMITED,
+                        exhausted = feed.loaded && feed.next == null), playback, watch.player, watch::openShort,
+                        watch::prefetchShort, watch::togglePlayback, channel::more, channel::refresh,
+                        onNoClip = watch::leaveShorts, onChannel = ::openChannel,
+                        onSettings = { shortSettings = true }, onDescription = { shortDescription = true },
+                        onComments = { commentsVideo = playback.activeId }, initialVideoId = channelShortId) { video ->
+                        ShortActions(video, local, library, save = { pickerVideo = video })
+                    }
+                    IconButton(onClick = ::closeChannelShorts, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                        Icon(painterResource(R.drawable.nav_back), contentDescription = if (thai) "ย้อนกลับ" else "Back",
+                            tint = androidx.compose.ui.graphics.Color.White)
+                    }
+                    commentsVideo?.takeIf { it == playback.activeId }?.let { id ->
+                        CommentsSheet(id, commentsVm) { commentsVideo = null }
+                    }
+                    if (shortSettings) WatchSettingsDialog(playback, watch.player, { shortSettings = false },
+                        watch::selectQuality, watch::selectSpeed, watch::selectAudio, watch::selectCaption)
+                    if (shortDescription) playback.description?.let { description ->
+                        VideoDescriptionDialog(description, watch.player, { shortDescription = false }, ::openHashtag)
+                    }
+                }
+            } else if (channelUrl != null) {
                 holder.SaveableStateProvider("channel:" + channelUrl) {
-                    val currentHeader = if (header.url == channelUrl) header else ChannelHeaderState(loading = true)
+                    val currentHeader = if (header.url == channelUrl) header.copy(shelves = header.shelves.mapValues { (_, items) -> visible(items) }) else ChannelHeaderState(loading = true)
                     ChannelScreen(currentHeader, feed.copy(items = visible(feed.items)), ::backChannel, channel::reload, channel::refresh,
                         channel::more, channel::retry, ::openVideo, ::openChannel,
-                        onSearch = { clearChannels(); startSearch() }, selectTab = channel::selectTab) { info ->
+                        onSearch = { clearChannels(); startSearch() }, selectTab = channel::selectTab,
+                        onShortOpen = ::openChannelShort, onPlaylist = channel::openPlaylist, closePlaylist = channel::closePlaylist) { info ->
                         Column(Modifier.padding(horizontal = 16.dp)) {
                             LibraryStatus(local, library)
                             val subscribed = local.subscribed(info.id)
@@ -309,7 +377,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     }
                 }
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
-                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers, scrollRequest = subScrollRequest)
+                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers, scrollRequest = subScrollRequest, recommendations = recSettings)
                 }
                 Destination.PROFILE -> when {
                     playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {
