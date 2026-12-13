@@ -17,4 +17,12 @@ class PlaybackOption(
     }
 }
 
-class PlaybackPlan(val video: VideoSummary, val options: List<PlaybackOption>, val related: List<VideoSummary> = emptyList())
+/** Signed stream URLs are memory-only and are not part of UI state or backup data. */
+class PlaybackAudioTrack(val id: String, val label: String, val language: String?, val original: Boolean, val url: String)
+class PlaybackCaption(val id: String, val label: String, val language: String, val automatic: Boolean,
+                      val mimeType: String, val url: String)
+data class VideoDescription(val text: String, val html: Boolean)
+
+class PlaybackPlan(val video: VideoSummary, val options: List<PlaybackOption>, val related: List<VideoSummary> = emptyList(),
+                   val audioTracks: List<PlaybackAudioTrack> = emptyList(), val captions: List<PlaybackCaption> = emptyList(),
+                   val description: VideoDescription? = null)
