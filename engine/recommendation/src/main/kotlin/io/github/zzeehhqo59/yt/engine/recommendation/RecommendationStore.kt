@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.zzeehhqo59.yt.core.diagnostics.*
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.database.LibrarySnapshot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -21,6 +22,9 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
     private val reset = longPreferencesKey("reset_at")
     private val hidden = stringSetPreferencesKey("hidden_videos")
     private val blocked = stringSetPreferencesKey("blocked_channels")
+    private val learned = stringSetPreferencesKey("learned_videos_v2")
+    private val queries = stringSetPreferencesKey("learned_queries_v2")
+    private val migrated = booleanPreferencesKey("learning_migrated_v2")
     private val watch = stringSetPreferencesKey("watch_evidence")
     private val shorts = stringSetPreferencesKey("shorts_evidence")
     private val exposedShorts = stringSetPreferencesKey("shorts_exposed_v1")
@@ -46,7 +50,8 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                 diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_READ)
             }.collect { p ->
                 mutable.value = RecommendationSettings(p[enabled] ?: true, p[reset] ?: 0,
-                    p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()), decodeShorts(p[shorts].orEmpty()))
+                    p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()), decodeShorts(p[shorts].orEmpty()),
+                    LearningCodec.decodeVideos(p[learned].orEmpty()), LearningCodec.decodeSearches(p[queries].orEmpty()), p[migrated] == true)
             }
         }
         scope.launch {
@@ -71,9 +76,7 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
         data.edit { p ->
             if ((p[enabled] ?: true) != value) {
                 p[enabled] = value
-                // Do not retrospectively learn from activity during pause.
-                p[reset] = System.currentTimeMillis()
-                p.remove(watch); p.remove(shorts)
+                // Keep prior learning; events while disabled are not recorded.
             }
         }
     }
@@ -81,6 +84,47 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
         data.edit { p ->
             p[reset] = System.currentTimeMillis()
             p.remove(watch); p.remove(shorts); p.remove(hidden); p.remove(blocked)
+            p.remove(learned); p.remove(queries); p[migrated] = true
+        }
+    }
+    /** One-time migration before exposing history deletion. Never re-import erased history after reset. */
+    suspend fun initializeLearning(snapshot: LibrarySnapshot) {
+        if (!snapshot.loaded) return
+        data.edit { p ->
+            if (p[migrated] == true) return@edit
+            val cutoff = p[reset] ?: 0L
+            if (p[enabled] != false) {
+                val old = snapshot.history.filter { it.watchedAt > cutoff }.take(500)
+                    .map { LearnedVideo(it.video.summary(), it.watchedAt, it.completed) }
+                p[learned] = LearningCodec.videos(old)
+                p[queries] = LearningCodec.searches(snapshot.searches.filter { it.searchedAt > cutoff }.associate { it.query to it.searchedAt })
+            }
+            p[migrated] = true
+        }
+    }
+
+    fun recordVisit(video: VideoSummary, completed: Boolean, at: Long = System.currentTimeMillis()) {
+        if (state.value?.enabled != true || !video.id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
+        submit {
+            data.edit { p ->
+                if (p[enabled] == false || at <= (p[reset] ?: 0)) return@edit
+                val rows = LearningCodec.decodeVideos(p[learned].orEmpty()).toMutableMap()
+                val prior = rows[video.id]
+                rows[video.id] = LearnedVideo(video, at, completed || prior?.completed == true)
+                p[learned] = LearningCodec.videos(rows.values)
+            }
+        }
+    }
+    fun recordSearch(query: String, at: Long = System.currentTimeMillis()) {
+        val clean = query.trim().take(300)
+        if (state.value?.enabled != true || clean.isBlank()) return
+        submit {
+            data.edit { p ->
+                if (p[enabled] == false || at <= (p[reset] ?: 0)) return@edit
+                val rows = LearningCodec.decodeSearches(p[queries].orEmpty()).toMutableMap()
+                rows[clean] = at
+                p[queries] = LearningCodec.searches(rows)
+            }
         }
     }
     fun hide(video: VideoSummary) = submit {
