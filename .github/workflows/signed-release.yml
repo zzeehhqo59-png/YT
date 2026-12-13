@@ -27,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.metadata.outputs.version }}
       code: ${{ steps.metadata.outputs.code }}
+      transfer: ${{ steps.metadata.outputs.transfer }}
     steps:
       - name: Validate trusted release metadata
         id: metadata
@@ -44,6 +45,7 @@ jobs:
           code = re.search(r'(?m)^\s*versionCode\s*=\s*([1-9][0-9]*)\s*$', text).group(1)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
               f.write(f'version={version}\ncode={code}\n')
+              f.write('transfer=verified-input-' + os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT'] + '\n')
           PY
       - name: Validate and download tested unsigned release
         if: inputs.source_run_id != ''
@@ -159,10 +161,10 @@ jobs:
       - name: Transfer verified unsigned APK
         uses: actions/upload-artifact@v4
         with:
-          name: verified-input-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.metadata.outputs.transfer }}
           path: verified-input/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
   release:
     if: github.ref == 'refs/heads/main'
@@ -177,7 +179,7 @@ jobs:
       # Fresh runner, no source checkout or Gradle execution with signing credentials.
       - uses: actions/download-artifact@v4
         with:
-          name: verified-input-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.prepare.outputs.transfer }}
           path: verified-input
       - uses: actions/setup-java@v4
         with:
