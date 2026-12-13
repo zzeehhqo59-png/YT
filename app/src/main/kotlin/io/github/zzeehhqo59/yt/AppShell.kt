@@ -329,7 +329,6 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             }
                             SettingsGroup(stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ") {
                                 BackupControls(local.loaded)
-                                TakeoutControls(local.loaded)
                             }
                             SettingsGroup(stringResource(R.string.cache_title), keywords = "cache storage clear แคช พื้นที่ ล้างข้อมูล") { FeedCacheControls(home, subscriptions) }
                         }
