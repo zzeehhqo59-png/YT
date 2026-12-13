@@ -16,8 +16,18 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
+data class HistoryRecording(val watch: Boolean = true, val search: Boolean = true)
+
 /** Process-scoped, serialized writes outlive activity recreation/exit. Reads are asynchronous. */
 class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
+    private val historyPrefs = context.applicationContext.getSharedPreferences("yt_history_preferences_v1", Context.MODE_PRIVATE)
+    private val mutableRecording = MutableStateFlow(HistoryRecording(historyPrefs.getBoolean("watch", true), historyPrefs.getBoolean("search", true)))
+    val recording = mutableRecording.asStateFlow()
+    suspend fun setHistoryRecording(value: HistoryRecording) = queued {
+        check(historyPrefs.edit().putBoolean("watch", value.watch).putBoolean("search", value.search).commit())
+        mutableRecording.value = value
+    }
+
     private val database = YtDatabase.open(context)
     private val dao = database.library()
     private val playlistStore = PlaylistStore(database)
@@ -96,11 +106,12 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     }
 
     fun recordPlayback(video: VideoSummary, positionMs: Long, durationMs: Long) {
+        if (!recording.value.watch) return
         val position = positionMs.coerceAtLeast(0)
         val duration = durationMs.coerceAtLeast(0)
         val row = HistoryRow(StoredVideo.from(video), position, duration,
             System.currentTimeMillis(), ResumePolicy.completed(position, duration))
-        write { dao.saveHistory(row) }
+        write { if (recording.value.watch) dao.saveHistory(row) }
     }
     fun removeHistory(id: String) = write { dao.removeHistory(id) }
     fun clearHistory() = write { dao.clearHistory() }
@@ -134,8 +145,10 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     fun deleteGroup(id: String) = write { groupStore.delete(id) }
 
     fun recordSearch(input: String) {
+        if (!recording.value.search) return
         val query = input.trim().take(300)
         if (query.isNotEmpty()) write {
+            if (!recording.value.search) return@write
             database.withTransaction {
                 dao.saveSearch(SearchRow(query, System.currentTimeMillis()))
                 dao.trimSearches()

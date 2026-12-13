@@ -28,6 +28,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                 seekSeconds: Int = 10,
                 onAudio: (String?) -> Unit = {}, onCaption: (String?) -> Unit = {},
                 onHashtag: (String) -> Unit = {}, onComments: () -> Unit = {},
+                controlsTimeoutSeconds: Int = 4,
                 onPip: (() -> Unit)? = null,
                 onQueueAdd: ((VideoSummary, Boolean) -> Unit)? = null,
                 videoActions: @Composable (VideoSummary) -> Unit = {}) {
@@ -38,7 +39,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
     Surface(Modifier.fillMaxSize(), color = if (fullscreen) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().then(inset)) {
             WatchPlayer(state, player, fullscreen, onClose, onFullscreen, { settingsOpen = true }, onRetry, seekSeconds,
-                if (fullscreen) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f), pip = onPip)
+                if (fullscreen) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f), pip = onPip, controlsTimeoutSeconds = controlsTimeoutSeconds)
             if (!fullscreen) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
                     contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

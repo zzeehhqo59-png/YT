@@ -80,6 +80,8 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
             }
         }
     }
+    fun clearHiddenVideos() = submit { data.edit { it.remove(hidden) } }
+    fun clearBlockedChannels() = submit { data.edit { it.remove(blocked) } }
     fun resetLearning() = submit {
         data.edit { p ->
             p[reset] = System.currentTimeMillis()

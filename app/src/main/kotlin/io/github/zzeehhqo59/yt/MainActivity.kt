@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     private var connectedWatch by mutableStateOf<WatchViewModel?>(null)
     private var bound = false
     private var bindFailed by mutableStateOf(false)
-    private var started = false
+    private var started by mutableStateOf(false)
     private var inPip by mutableStateOf(false)
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -114,8 +114,8 @@ class MainActivity : ComponentActivity() {
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
             val playback by watch.state.collectAsStateWithLifecycle()
             val advanced by watch.advanced.collectAsStateWithLifecycle()
-            LaunchedEffect(playback.playing, playback.audioOnly, inPip) {
-                if (playback.playing && !playback.audioOnly && !inPip) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            LaunchedEffect(playback.playing, playback.audioOnly, inPip, advanced.keepScreenOn, started) {
+                if (started && advanced.keepScreenOn && playback.playing && !playback.audioOnly && !inPip) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             SideEffect { updatePipParams(watch, advanced.autoPip) }

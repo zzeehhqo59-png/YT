@@ -59,6 +59,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     val advanced = mutableAdvanced.asStateFlow()
     private val advancedWrites = Channel<AdvancedPlaybackPreferences>(Channel.CONFLATED)
     private var advancedEdited = false
+    private var advancedLoaded = false
+    private var speedEditedForVideo = false
     private val mutableAdvancedError = MutableStateFlow(false)
     val advancedError = mutableAdvancedError.asStateFlow()
     private var pip = false
@@ -96,6 +98,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         startVideo(video.id, null, restore = false, keepAudioMode = true)
     }
     fun setAdvanced(value: AdvancedPlaybackPreferences) {
+        if (value.defaultSpeed !in PlaybackPreferences.PLAYBACK_SPEEDS || value.controlsTimeoutSeconds !in PlaybackPreferences.CONTROL_TIMEOUTS) return
         advancedEdited = true
         mutableAdvanced.value = value
         advancedWrites.trySend(value)
@@ -134,7 +137,10 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var refreshed = false
     private var released = false
     private val preferences = PlaybackPreferences(context, diagnostics)
+    private val initialAdvanced = viewModelScope.async { preferences.readAdvanced() }
     private val initialQuality = viewModelScope.async { preferences.readQuality() }
+    private val mutableDefaultQuality = MutableStateFlow<Int?>(null)
+    val defaultQuality = mutableDefaultQuality.asStateFlow()
     private var qualityLoaded = false
     private var preferredHeight: Int? = null
     private val seekInterval = MutableStateFlow(10)
@@ -216,14 +222,42 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
     }
 
+    private suspend fun loadAdvanced() {
+        val saved = initialAdvanced.await()
+        if (advancedLoaded) return
+        advancedLoaded = true
+        if (!advancedEdited) {
+            mutableAdvanced.value = saved
+            if (!speedEditedForVideo && (videoId == null || mutable.value.phase == WatchPhase.RESOLVING)) {
+                mutable.update { it.copy(speed = saved.defaultSpeed) }
+            }
+            if (!mayPlay()) { pendingPlay = false; controller.pause() }
+        }
+    }
+
+    private suspend fun loadQuality() {
+        val saved = initialQuality.await()
+        if (qualityLoaded) return
+        qualityLoaded = true
+        preferredHeight = saved
+        mutableDefaultQuality.value = saved
+        mutable.update { it.copy(preferredHeight = saved) }
+    }
+
+    fun setDefaultQuality(height: Int?) {
+        if (height != null && height !in 1..8640) return
+        qualityLoaded = true
+        preferredHeight = height
+        mutableDefaultQuality.value = height
+        mutable.update { it.copy(preferredHeight = height, qualitySaveFailed = false) }
+        qualityWrites.trySend(height ?: 0)
+    }
+
     init {
         player.addListener(listener)
+        viewModelScope.launch { loadQuality() }
         viewModelScope.launch {
-            val saved = preferences.readAdvanced()
-            if (!advancedEdited) {
-                mutableAdvanced.value = saved
-                if (!mayPlay()) { pendingPlay = false; controller.pause() }
-            }
+            loadAdvanced()
             for (value in advancedWrites) {
                 try { preferences.setAdvanced(value); mutableAdvancedError.value = false }
                 catch (cancel: CancellationException) { throw cancel }
@@ -297,7 +331,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 delay(5_000)
                 if (player.isPlaying && mutable.value.phase == WatchPhase.READY) {
                     history.save(mutable.value.video)
-                    if (!shortMode && foreground && offlinePlan == null && player.duration > 0 &&
+                    if (mutableAdvanced.value.prefetch && !shortMode && foreground && offlinePlan == null && player.duration > 0 &&
                         player.duration - controller.position in 1..30_000L) {
                         upcoming()?.let { prefetch.schedule(it.id, Operation.RESOLVE_STREAM) }
                     }
@@ -343,7 +377,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun prefetchShort(id: String) {
-        if (shortMode && foreground && id != videoId && mutable.value.phase == WatchPhase.READY && player.isPlaying)
+        if (mutableAdvanced.value.prefetch && shortMode && foreground && id != videoId && mutable.value.phase == WatchPhase.READY && player.isPlaying)
             prefetch.schedule(id)
     }
 
@@ -363,6 +397,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         shortMode = short != null
         player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
+        speedEditedForVideo = false
         resumeAfterConfiguration = false
         offlinePlan = offline
         audioMode = offline?.options?.firstOrNull()?.id == "offline-audio" || (keepAudioMode && audioMode && short == null)
@@ -373,7 +408,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         options = emptyList()
         audioTracks = emptyList()
         captions = emptyList()
-        mutable.value = WatchState(activeId = id, video = short, speed = mutable.value.speed,
+        mutable.value = WatchState(activeId = id, video = short, speed = mutableAdvanced.value.defaultSpeed,
             preferredHeight = preferredHeight, qualitySaveFailed = mutable.value.qualitySaveFailed, captionAppearance = mutable.value.captionAppearance)
         refreshed = false
         adaptiveFallback = false
@@ -447,9 +482,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun selectQuality(height: Int?) {
         if (audioMode || offlinePlan != null || (height != null && height !in 1..8640)) return
         if (!qualityLoaded || mutable.value.phase == WatchPhase.RESOLVING || options.isEmpty()) return
-        preferredHeight = height
-        mutable.update { it.copy(preferredHeight = height, qualitySaveFailed = false) }
-        qualityWrites.trySend(height ?: 0)
+        setDefaultQuality(height)
         adaptiveFallback = false
         val option = QualitySelector.choose(playableOptions(), preferredHeight) ?: return
         val previous = options.firstOrNull { it.id == mutable.value.selectedId }
@@ -561,7 +594,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun selectSpeed(speed: Float) {
-        if (speed !in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) return
+        if (speed !in PlaybackPreferences.PLAYBACK_SPEEDS) return
+        speedEditedForVideo = true
         mutable.update { it.copy(speed = speed) }
         controller.setSpeed(speed)
     }
@@ -576,11 +610,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         controller.stop()
         load = viewModelScope.launch {
             try {
-                if (!qualityLoaded) {
-                    preferredHeight = initialQuality.await()
-                    qualityLoaded = true
-                    mutable.update { it.copy(preferredHeight = preferredHeight) }
-                }
+                loadAdvanced()
+                loadQuality()
                 if (!languageLoaded) {
                     initialLanguages.await()
                     val defaults = initialCaptionDefaults.await()
@@ -592,7 +623,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     captionsEnabledForVideo = defaults.enabled
                     preferredCaptionLanguage = defaults.language.takeIf { defaults.enabled }
                 }
-                val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
+                val startPosition = if (restore && mutableAdvanced.value.resumePlayback) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
                 val plan = offlinePlan ?: (if (!refresh) prefetch.take(id) else null) ?: extractor.playback(id)
                 coroutineContext.ensureActive()
                 if (videoId != id) return@launch

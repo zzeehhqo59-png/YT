@@ -11,7 +11,16 @@ import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import kotlinx.coroutines.flow.first
 import java.io.IOException
 
-data class AdvancedPlaybackPreferences(val background: Boolean = true, val autoPip: Boolean = false, val autoplay: Boolean = false)
+data class AdvancedPlaybackPreferences(
+    val background: Boolean = true,
+    val autoPip: Boolean = false,
+    val autoplay: Boolean = false,
+    val defaultSpeed: Float = 1f,
+    val resumePlayback: Boolean = true,
+    val prefetch: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val controlsTimeoutSeconds: Int = 4
+)
 
 data class CaptionAppearance(val size: Int = 100, val color: Int = -1, val background: Int = 75, val opacity: Int = 100)
 data class CaptionDefaults(val enabled: Boolean = false, val language: String? = null)
@@ -22,15 +31,29 @@ class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticS
     private val background = booleanPreferencesKey("background_playback")
     private val autoPip = booleanPreferencesKey("auto_pip")
     private val autoplay = booleanPreferencesKey("autoplay_related")
+    private val defaultSpeed = intPreferencesKey("default_speed_percent")
+    private val resumePlayback = booleanPreferencesKey("resume_playback")
+    private val prefetch = booleanPreferencesKey("prefetch_next")
+    private val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+    private val controlsTimeout = intPreferencesKey("controls_timeout_seconds")
     suspend fun readAdvanced(): AdvancedPlaybackPreferences = try {
         val p = store.data.first()
-        AdvancedPlaybackPreferences(p[background] ?: true, p[autoPip] ?: false, p[autoplay] ?: false)
+        AdvancedPlaybackPreferences(p[background] ?: true, p[autoPip] ?: false, p[autoplay] ?: false,
+            p[defaultSpeed]?.let { it / 100f }?.takeIf { it in PLAYBACK_SPEEDS } ?: 1f,
+            p[resumePlayback] ?: true, p[prefetch] ?: true, p[keepScreenOn] ?: true,
+            p[controlsTimeout]?.takeIf { it in CONTROL_TIMEOUTS } ?: 4)
     } catch (_: IOException) {
         diagnostics.report(ErrorCode.SETTINGS_READ, Operation.READ_PLAYBACK_SETTINGS)
         AdvancedPlaybackPreferences()
     }
     suspend fun setAdvanced(value: AdvancedPlaybackPreferences) {
-        store.edit { p -> p[background] = value.background; p[autoPip] = value.autoPip; p[autoplay] = value.autoplay }
+        require(value.defaultSpeed in PLAYBACK_SPEEDS && value.controlsTimeoutSeconds in CONTROL_TIMEOUTS)
+        store.edit { p ->
+            p[background] = value.background; p[autoPip] = value.autoPip; p[autoplay] = value.autoplay
+            p[defaultSpeed] = (value.defaultSpeed * 100).toInt()
+            p[resumePlayback] = value.resumePlayback; p[prefetch] = value.prefetch
+            p[keepScreenOn] = value.keepScreenOn; p[controlsTimeout] = value.controlsTimeoutSeconds
+        }
     }
     private val quality = intPreferencesKey("preferred_video_height")
     private val seekSeconds = intPreferencesKey("double_tap_seek_seconds")
@@ -113,7 +136,12 @@ class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticS
         }
     }
 
-    companion object { val SEEK_INTERVALS = listOf(5, 10, 15, 20, 30, 60) }
+    companion object {
+        val SEEK_INTERVALS = listOf(5, 10, 15, 20, 30, 60)
+        val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        val CONTROL_TIMEOUTS = listOf(3, 4, 5, 8, 10, 0)
+        val DEFAULT_QUALITIES = listOf(144, 240, 360, 480, 720, 1080, 1440, 2160)
+    }
 
     suspend fun readQuality(): Int? = try {
         store.data.first()[quality]?.takeIf { it in 1..8640 }

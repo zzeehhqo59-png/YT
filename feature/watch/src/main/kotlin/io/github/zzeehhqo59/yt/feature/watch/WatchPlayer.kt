@@ -23,7 +23,7 @@ import java.util.Locale
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean, minimize: () -> Unit,
-                         full: () -> Unit, settings: () -> Unit, retry: () -> Unit, seekSeconds: Int, modifier: Modifier, pip: (() -> Unit)? = null) {
+                         full: () -> Unit, settings: () -> Unit, retry: () -> Unit, seekSeconds: Int, modifier: Modifier, pip: (() -> Unit)? = null, controlsTimeoutSeconds: Int = 4) {
     var controls by remember(state.activeId, fullscreen) { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     var position by remember(state.activeId) { mutableLongStateOf(0) }
@@ -57,9 +57,9 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
     LaunchedEffect(state.playRequested, state.phase, ended) {
         if (!state.playRequested || state.phase != WatchPhase.READY || ended) controls = true
     }
-    LaunchedEffect(controls, interaction, state.playing, scrub, dragOffset) {
-        if (controls && state.playing && scrub == null && dragOffset == 0f) {
-            delay(3500)
+    LaunchedEffect(controls, interaction, state.playing, scrub, dragOffset, controlsTimeoutSeconds) {
+        if (controlsTimeoutSeconds > 0 && controls && state.playing && scrub == null && dragOffset == 0f) {
+            delay(controlsTimeoutSeconds * 1000L)
             controls = false
         }
     }
