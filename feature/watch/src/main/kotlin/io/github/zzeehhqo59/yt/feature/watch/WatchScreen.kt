@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,6 +28,8 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                 seekSeconds: Int = 10,
                 onAudio: (String?) -> Unit = {}, onCaption: (String?) -> Unit = {},
                 onHashtag: (String) -> Unit = {}, onComments: () -> Unit = {},
+                onPip: (() -> Unit)? = null,
+                onQueueAdd: ((VideoSummary, Boolean) -> Unit)? = null,
                 videoActions: @Composable (VideoSummary) -> Unit = {}) {
     var settingsOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
     var descriptionOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
@@ -34,7 +38,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
     Surface(Modifier.fillMaxSize(), color = if (fullscreen) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().then(inset)) {
             WatchPlayer(state, player, fullscreen, onClose, onFullscreen, { settingsOpen = true }, onRetry, seekSeconds,
-                if (fullscreen) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                if (fullscreen) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f), pip = onPip)
             if (!fullscreen) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
                     contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -54,7 +58,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                             style = MaterialTheme.typography.titleMedium)
                     }
                     items(state.related, key = { "related:" + it.id }) { video ->
-                        RelatedVideo(video) { onVideoOpen(video) }
+                        RelatedVideo(video, { onVideoOpen(video) }, onQueueAdd?.let { add -> { next -> add(video, next) } })
                     }
                 }
             }
@@ -91,7 +95,7 @@ private fun WatchMetadata(video: VideoSummary, channel: (String) -> Unit, hasDes
 }
 
 @Composable
-private fun RelatedVideo(video: VideoSummary, open: () -> Unit) {
+private fun RelatedVideo(video: VideoSummary, open: () -> Unit, add: ((Boolean) -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width(144.dp).aspectRatio(16f / 9f)) {
@@ -109,6 +113,20 @@ private fun RelatedVideo(video: VideoSummary, open: () -> Unit) {
             Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text(video.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (add != null && !video.membersOnly) {
+            var menu by remember(video.id) { mutableStateOf(false) }
+            val queueLabel = stringResource(R.string.watch_add_queue)
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                    Text("⋮", style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { contentDescription = queueLabel })
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.watch_play_next)) }, onClick = { menu = false; add(true) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.watch_add_queue)) }, onClick = { menu = false; add(false) })
+                }
+            }
         }
     }
 }

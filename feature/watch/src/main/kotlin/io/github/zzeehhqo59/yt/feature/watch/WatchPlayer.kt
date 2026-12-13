@@ -23,7 +23,7 @@ import java.util.Locale
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean, minimize: () -> Unit,
-                         full: () -> Unit, settings: () -> Unit, retry: () -> Unit, seekSeconds: Int, modifier: Modifier) {
+                         full: () -> Unit, settings: () -> Unit, retry: () -> Unit, seekSeconds: Int, modifier: Modifier, pip: (() -> Unit)? = null) {
     var controls by remember(state.activeId, fullscreen) { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     var position by remember(state.activeId) { mutableLongStateOf(0) }
@@ -77,6 +77,15 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             }
         }, update = { it.player = player; applyCaptionAppearance(it, state) }, onReset = null, onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize())
+        if (state.audioOnly) {
+            Box(Modifier.matchParentSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                coil.compose.AsyncImage(state.video?.thumbnailUrl, contentDescription = null,
+                    modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit, alpha = .7f)
+                Surface(color = Color.Black.copy(alpha = .72f), shape = MaterialTheme.shapes.medium) {
+                    Text(stringResource(R.string.watch_audio_only), Modifier.padding(12.dp), color = Color.White)
+                }
+            }
+        }
         PlayerGestureLayer(Modifier.matchParentSize(),
             tap = { controls = !controls; interaction++ },
             doubleTap = { forward ->
@@ -99,6 +108,9 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
                 verticalAlignment = Alignment.CenterVertically) {
                 if (!fullscreen) PlayerIcon(R.drawable.watch_down, R.string.watch_minimize, minimize)
                 Spacer(Modifier.weight(1f))
+                if (pip != null && !state.audioOnly && state.phase == WatchPhase.READY && state.playRequested) {
+                    PlayerIcon(R.drawable.watch_pip, R.string.watch_pip, pip)
+                }
                 PlayerIcon(R.drawable.watch_gear, R.string.watch_settings, settings)
             }
             if (state.error == null && state.phase != WatchPhase.RESOLVING) {
@@ -134,6 +146,13 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             color = Color.Black.copy(alpha = .65f), shape = MaterialTheme.shapes.large) {
             Text(stringResource(if (skipDelta > 0) R.string.watch_skip_forward else R.string.watch_skip_backward,
                 kotlin.math.abs(skipDelta)), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White)
+        }
+        if (state.audioOnlyUnavailable && state.phase == WatchPhase.READY) {
+            Surface(Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 16.dp, end = 16.dp),
+                shape = MaterialTheme.shapes.medium, color = Color.Black.copy(alpha = .8f)) {
+                Text(stringResource(R.string.watch_audio_unavailable), Modifier.padding(10.dp), color = Color.White,
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
         if (state.phase == WatchPhase.RESOLVING) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -2,6 +2,8 @@ package io.github.zzeehhqo59.yt.engine.playback
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -26,9 +28,14 @@ internal class MediaSourceFactory(context: Context) {
     private val progressive = ProgressiveMediaSource.Factory(data)
     private val adaptive = DefaultMediaSourceFactory(data)
 
-    fun create(option: PlaybackOption, caption: PlaybackCaption? = null): MediaSource {
+    fun create(option: PlaybackOption, caption: PlaybackCaption? = null, summary: VideoSummary? = null): MediaSource {
         fun item(url: String, mime: String? = null): MediaItem =
             MediaItem.Builder().setUri(url).apply {
+                summary?.let { video ->
+                    setMediaId(video.id)
+                    setMediaMetadata(MediaMetadata.Builder().setTitle(video.title).setArtist(video.channelName)
+                        .setArtworkUri(video.thumbnailUrl?.let(Uri::parse)).build())
+                }
                 if (mime != null) setMimeType(mime)
                 if (caption != null) setSubtitleConfigurations(listOf(
                     MediaItem.SubtitleConfiguration.Builder(Uri.parse(caption.url))
@@ -37,7 +44,7 @@ internal class MediaSourceFactory(context: Context) {
                 ))
             }.build()
         fun video(url: String): MediaSource = if (caption == null)
-            progressive.createMediaSource(MediaItem.fromUri(url)) else adaptive.createMediaSource(item(url))
+            progressive.createMediaSource(item(url)) else adaptive.createMediaSource(item(url))
         return when (option.kind) {
             SourceKind.PROGRESSIVE -> video(option.videoUrl)
             SourceKind.MERGED -> MergingMediaSource(
