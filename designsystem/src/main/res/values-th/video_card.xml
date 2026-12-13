@@ -1,1 +1,13 @@
-<resources><string name="video_card_views">การดู %1$s ครั้ง</string></resources>
+<resources>
+    <string name="video_card_views">การดู %1$s ครั้ง</string>
+    <string name="video_card_more">ตัวเลือกวิดีโอ</string>
+    <string name="video_card_play">เล่นวิดีโอ</string>
+    <string name="video_card_channel">ไปที่ช่อง</string>
+    <string name="video_card_just_now">เมื่อสักครู่</string>
+    <plurals name="video_card_minutes"><item quantity="other">%1$d นาทีที่แล้ว</item></plurals>
+    <plurals name="video_card_hours"><item quantity="other">%1$d ชั่วโมงที่แล้ว</item></plurals>
+    <plurals name="video_card_days"><item quantity="other">%1$d วันที่แล้ว</item></plurals>
+    <plurals name="video_card_weeks"><item quantity="other">%1$d สัปดาห์ที่แล้ว</item></plurals>
+    <plurals name="video_card_months"><item quantity="other">%1$d เดือนที่แล้ว</item></plurals>
+    <plurals name="video_card_years"><item quantity="other">%1$d ปีที่แล้ว</item></plurals>
+</resources>

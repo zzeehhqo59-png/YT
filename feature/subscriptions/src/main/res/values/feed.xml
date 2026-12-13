@@ -21,4 +21,8 @@
     <string name="sub_delete_confirm">Delete %1$s? Your subscriptions will be kept.</string>
     <string name="sub_name">Group name</string>
     <string name="sub_save">Save</string>
+    <string name="sub_manage">Manage</string>
+    <string name="sub_manage_title">Manage subscriptions</string>
+    <string name="sub_search_channels">Search subscribed channels</string>
+    <string name="sub_no_matching_channels">No matching channels</string>
 </resources>

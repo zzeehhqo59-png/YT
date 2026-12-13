@@ -21,4 +21,8 @@
     <string name="sub_delete_confirm">ลบกลุ่ม %1$s หรือไม่? ช่องที่ติดตามจะยังอยู่</string>
     <string name="sub_name">ชื่อกลุ่ม</string>
     <string name="sub_save">บันทึก</string>
+    <string name="sub_manage">จัดการ</string>
+    <string name="sub_manage_title">จัดการการติดตาม</string>
+    <string name="sub_search_channels">ค้นหาช่องที่ติดตาม</string>
+    <string name="sub_no_matching_channels">ไม่พบช่องที่ตรงกัน</string>
 </resources>

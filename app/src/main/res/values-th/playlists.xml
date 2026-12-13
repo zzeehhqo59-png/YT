@@ -14,4 +14,5 @@
     <string name="playlist_up">ขึ้น</string>
     <string name="playlist_down">ลง</string>
     <string name="backup_playlist_counts">เพลย์ลิสต์: %1$d · วิดีโอในเพลย์ลิสต์: %2$d</string>
+    <string name="playlist_options">ตัวเลือกเพลย์ลิสต์</string>
 </resources>

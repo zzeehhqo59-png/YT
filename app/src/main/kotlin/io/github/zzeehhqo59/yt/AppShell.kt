@@ -17,6 +17,8 @@ import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticEvent
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.core.settings.ThemePreference
 import io.github.zzeehhqo59.yt.feature.home.*
+import io.github.zzeehhqo59.yt.designsystem.LocalVideoCardActions
+import io.github.zzeehhqo59.yt.designsystem.VideoCardAction
 import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
@@ -118,6 +120,17 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         return
     }
 
+    var pickerVideo by remember { mutableStateOf<VideoSummary?>(null) }
+    val saveLabel = stringResource(R.string.playlist_add)
+    val laterLabel = stringResource(R.string.local_later)
+    val removeLabel = stringResource(R.string.local_remove)
+    CompositionLocalProvider(LocalVideoCardActions provides { video ->
+        val saved = local.contains(video.id, SavedKind.WATCH_LATER)
+        listOf(VideoCardAction(saveLabel, local.loaded) { pickerVideo = video },
+            VideoCardAction(if (saved) "$removeLabel · $laterLabel" else laterLabel, local.loaded) {
+                library.setSaved(video, SavedKind.WATCH_LATER, !saved)
+            })
+    }) {
     Scaffold(
         topBar = {
             Surface {
@@ -127,7 +140,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = {
+                    if (destination != Destination.PROFILE || channelUrl != null || searchOpen) IconButton(onClick = {
                         if (channelUrl != null) { clearChannels(); searchOpen = true }
                         else searchOpen = !searchOpen
                     }) {
@@ -207,6 +220,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 }
             }
         }
+    }
+    pickerVideo?.let { video -> PlaylistPicker(video, local, library) { pickerVideo = null } }
     }
 }
 
