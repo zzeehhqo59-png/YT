@@ -10,4 +10,8 @@
     <string name="takeout_imported">รวมข้อมูล Takeout เข้ากับคลังในเครื่องแล้ว</string>
     <string name="takeout_index_only">ไฟล์นี้มีเฉพาะสารบัญ (archive_browser.html) กรุณาเลือก ZIP ส่วนอื่นหรือไฟล์ข้อมูลจริงจาก Takeout</string>
     <string name="takeout_failures">อ่านไฟล์ข้อมูลไม่ได้ %1$d ไฟล์ · อ่าน ZIP ไม่ได้ %2$d ไฟล์ ข้อมูลที่อ่านได้จากไฟล์อื่นจะยังคงอยู่</string>
+    <string name="takeout_auto_help">เลือกไฟล์ Takeout เพื่อนำเข้าข้อมูลที่รองรับทันที ระบบจะข้ามส่วนที่อ่านไม่ได้และเก็บข้อมูลเดิมไว้</string>
+    <string name="takeout_auto_busy">กำลังนำเข้าข้อมูล…</string>
+    <string name="takeout_auto_done">นำเข้าแล้ว %1$d รายการใหม่</string>
+    <string name="takeout_auto_existing">ไม่มีรายการใหม่ ข้อมูลที่รองรับมีอยู่ในคลังแล้ว</string>
 </resources>
