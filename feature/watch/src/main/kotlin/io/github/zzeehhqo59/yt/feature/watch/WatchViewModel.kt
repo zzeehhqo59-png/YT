@@ -86,6 +86,13 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private val languageWrites = Channel<Pair<String?, String?>>(Channel.CONFLATED)
 
     private val listener = object : Player.Listener {
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+            val current = options.firstOrNull { it.id == mutable.value.selectedId } ?: return
+            if (!QualitySelector.adaptive(current) || manualAudioId != null) return
+            val original = nativeAudioChoices(player).firstOrNull { it.original } ?: return
+            if (!original.selected) chooseNativeAudio(player, original)
+        }
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             mutable.update { it.copy(actualHeight = videoSize.height.takeIf { height -> height > 0 }) }
         }
@@ -350,7 +357,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         if (!languageLoaded || mutable.value.phase != WatchPhase.READY || options.isEmpty()) return
         val current = options.firstOrNull { it.id == mutable.value.selectedId }
         if (current != null && QualitySelector.adaptive(current) && (id == null || id.startsWith("native:"))) {
-            val choice = nativeAudioChoices(player).firstOrNull { it.id == id }
+            val choice = if (id == null) nativeAudioChoices(player).firstOrNull { it.original }
+                else nativeAudioChoices(player).firstOrNull { it.id == id }
             if (id != null && choice == null) return
             chooseNativeAudio(player, choice)
             manualAudioId = id
