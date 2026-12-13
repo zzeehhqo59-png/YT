@@ -20,7 +20,7 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 @Composable
 internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit, more: () -> Unit,
                       retry: () -> Unit, open: (VideoSummary) -> Unit, channel: (String) -> Unit,
-                      modifier: Modifier = Modifier, header: LazyListScope.() -> Unit = {}) {
+                      modifier: Modifier = Modifier, shortGrid: Boolean = false, header: LazyListScope.() -> Unit = {}) {
     val nearEnd by remember(list) {
         derivedStateOf {
             val info = list.layoutInfo
@@ -51,7 +51,14 @@ internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit
             if (state.loading && state.items.isEmpty()) item {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
-            items(state.items, key = { it.id }) { video -> VideoCard(video, channel) { open(video) } }
+            if (shortGrid) {
+                items(state.items.chunked(3), key = { "short-row:" + it.first().id }) { group ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        group.forEach { video -> Box(Modifier.weight(1f)) { ChannelShortTile(video) { open(video) } } }
+                        repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else items(state.items, key = { it.id }) { video -> VideoCard(video, channel) { open(video) } }
             if (state.loaded && state.items.isEmpty() && state.error == null && !state.loading) item {
                 Text(stringResource(R.string.feed_empty), Modifier.padding(20.dp))
             }
