@@ -177,6 +177,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
 
     suspend fun repairAvatars(rows: List<io.github.zzeehhqo59.yt.core.database.SubscriptionRow>, library: io.github.zzeehhqo59.yt.core.database.LocalLibrary) {
         for (row in rows.filter { it.avatarUrl.isNullOrBlank() }) {
+            while (state.value.loading) delay(150)
             val fromFeed = entries[row.id]?.items?.firstNotNullOfOrNull { it.channelAvatarUrl?.takeIf { url -> url.isNotBlank() } }
             if (fromFeed != null) { library.fillSubscriptionAvatar(row.id, fromFeed); continue }
             try {
