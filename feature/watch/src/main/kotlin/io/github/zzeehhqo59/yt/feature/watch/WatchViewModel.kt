@@ -65,8 +65,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var resumeAfterConfiguration = false
     private var audioMode = false
     private var directAudio = emptyList<PlaybackAudioTrack>()
-    private fun mayPlay() = foreground || (!shortMode && (pip || mutableAdvanced.value.background))
-    private fun videoEnabled() = !audioMode && (foreground || pip)
+    private fun mayPlay() = PlaybackPolicy.mayPlay(foreground, pip, mutableAdvanced.value.background, shortMode)
+    private fun videoEnabled() = PlaybackPolicy.videoEnabled(foreground, pip, audioMode)
     private fun publishQueue() { mutableQueue.value = playQueue.items }
     private fun clearQueue() { playQueue.clear(); publishQueue(); prefetch.clear() }
     fun upcoming(): VideoSummary? = playQueue.items.firstOrNull()
@@ -598,7 +598,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 if (videoId != id) return@launch
                 options = plan.options
                 directAudio = plan.audioTracks
-                val audioAvailable = !shortMode && (directAudio.isNotEmpty() || options.any { it.kind == SourceKind.MERGED })
+                val audioAvailable = !shortMode && PlaybackPolicy.audioAvailable(options, directAudio)
                 if (!audioAvailable && offlinePlan?.options?.firstOrNull()?.id != "offline-audio") audioMode = false
                 audioTracks = plan.audioTracks.takeIf { options.any { option -> option.kind == SourceKind.MERGED } }.orEmpty()
                 captions = plan.captions
@@ -649,9 +649,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         mutable.update { it.copy(phase = WatchPhase.PREPARING, selectedId = option.id, actualHeight = null, error = null, playing = false) }
         try {
             val audio = (if (audioMode) directAudio else audioTracks).firstOrNull { it.id == mutable.value.selectedAudioId }
-            val audioUrl = if (audioMode) audio?.url ?: directAudio.firstOrNull { it.original }?.url
-                ?: directAudio.firstOrNull()?.url ?: option.audioUrl ?: options.firstNotNullOfOrNull { it.audioUrl } else null
-            val actual = if (audioMode && audioUrl != null) PlaybackOption(option.id, null, SourceKind.PROGRESSIVE, audioUrl)
+            val actual = if (audioMode) PlaybackPolicy.audioSource(option, options, directAudio, mutable.value.selectedAudioId)
+                ?: run { fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, Operation.PLAY); return }
                 else if (audio != null && option.kind == SourceKind.MERGED)
                 PlaybackOption(option.id, option.height, option.kind, option.videoUrl, audio.url) else option
             val caption = captions.firstOrNull { it.id == mutable.value.selectedCaptionId }
