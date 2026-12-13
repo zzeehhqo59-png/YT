@@ -55,6 +55,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var subScrollRequest by rememberSaveable { mutableIntStateOf(0) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var libraryOpen by rememberSaveable { mutableStateOf<String?>(null) }
     var playlistsOpen by rememberSaveable { mutableStateOf(false) }
@@ -81,6 +82,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val holder = rememberSaveableStateHolder()
     val destination = Destination.valueOf(selected)
     val channelUrl = channelStack.lastOrNull()
+    val settingsVisible = destination == Destination.PROFILE && settingsOpen && channelUrl == null && !searchOpen && !diagnosticsOpen && libraryOpen == null && !playlistsOpen
     val shortsVisible = mode == PlaybackPresentation.MINI && destination == Destination.SHORTS && channelUrl == null && !searchOpen
     val shortsFeed by shorts.state.collectAsStateWithLifecycle()
     val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
@@ -160,7 +162,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             playlistsOpen -> closePlaylists()
             libraryOpen != null -> libraryOpen = null
             diagnosticsOpen -> diagnosticsOpen = false
-            settingsOpen -> settingsOpen = false
+            settingsOpen -> if (settingsPage != null) settingsPage = null else settingsOpen = false
         }
     }
 
@@ -203,7 +205,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     }) {
     Scaffold(
         topBar = {
-            if (!shortsVisible && channelUrl == null) Surface {
+            if (settingsVisible) Unit else if (!shortsVisible && channelUrl == null) Surface {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_yt), contentDescription = null, tint = androidx.compose.ui.graphics.Color.Unspecified)
@@ -222,7 +224,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             } else Spacer(Modifier.fillMaxWidth().statusBarsPadding())
         },
         bottomBar = {
-            Column {
+            if (!settingsVisible) Column {
                 if (playback.activeId != null && !shortsVisible && !watch.isShortSession) MiniPlayer(playback, watch.player,
                     expand = { presentation = PlaybackPresentation.WATCH.name },
                     toggle = watch::togglePlayback,
@@ -235,6 +237,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     selected = it.name
                     diagnosticsOpen = false
                     settingsOpen = false
+                    settingsPage = null
                     libraryOpen = null
                     closePlaylists()
                     clearChannels()
@@ -298,15 +301,26 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     diagnosticsOpen -> DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}",
                         { diagnosticsOpen = false }, onClearDiagnostics)
                     settingsOpen -> holder.SaveableStateProvider("settings") {
+                        val pageTitle = when (settingsPage) {
+                            "general" -> stringResource(io.github.zzeehhqo59.yt.feature.profile.R.string.profile_general)
+                            "playback" -> stringResource(R.string.gesture_settings)
+                            "captions" -> stringResource(R.string.caption_style_title)
+                            "recommendations" -> stringResource(R.string.rec_title)
+                            "data" -> stringResource(R.string.backup_title)
+                            "storage" -> stringResource(R.string.cache_title)
+                            "diagnostics" -> stringResource(io.github.zzeehhqo59.yt.feature.profile.R.string.profile_diag)
+                            else -> null
+                        }
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
-                            { diagnosticsOpen = true }, { settingsOpen = false }) {
-                            SettingsGroup(stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
+                            { diagnosticsOpen = true }, { if (settingsPage != null) settingsPage = null else settingsOpen = false },
+                            page = settingsPage, pageTitle = pageTitle, onPageChange = { settingsPage = it }) {
+                            SettingsGroup("playback", stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
                                 PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
                             }
-                            SettingsGroup(stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
+                            SettingsGroup("captions", stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
                                 CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance)
                             }
-                            SettingsGroup(stringResource(R.string.rec_title), keywords = "members membership recommendations reset สมาชิก แนะนำ เนื้อหา รีเซ็ต") {
+                            SettingsGroup("recommendations", stringResource(R.string.rec_title), keywords = "members membership recommendations reset สมาชิก แนะนำ เนื้อหา รีเซ็ต") {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(stringResource(R.string.content_members_title))
@@ -327,14 +341,14 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                                 if (contentSaveFailed) Text(stringResource(R.string.content_members_failed), color = MaterialTheme.colorScheme.error)
                                 RecommendationControls(recommendations)
                             }
-                            SettingsGroup(stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ") {
+                            SettingsGroup("data", stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ") {
                                 BackupControls(local.loaded)
                             }
-                            SettingsGroup(stringResource(R.string.cache_title), keywords = "cache storage clear แคช พื้นที่ ล้างข้อมูล") { FeedCacheControls(home, subscriptions) }
+                            SettingsGroup("storage", stringResource(R.string.cache_title), keywords = "cache storage clear แคช พื้นที่ ล้างข้อมูล") { FeedCacheControls(home, subscriptions) }
                         }
                     }
                     else -> holder.SaveableStateProvider("you") {
-                        YouScreen(local, library, { settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo)
+                        YouScreen(local, library, { settingsPage = null; settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo)
                     }
                 }
             }
