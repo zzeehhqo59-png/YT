@@ -24,6 +24,7 @@ import io.github.zzeehhqo59.yt.designsystem.LocalVideoCardActions
 import io.github.zzeehhqo59.yt.designsystem.VideoCardAction
 import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
+import io.github.zzeehhqo59.yt.feature.profile.SettingsGroup
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
@@ -262,10 +263,12 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     settingsOpen -> holder.SaveableStateProvider("settings") {
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
                             { diagnosticsOpen = true }, { settingsOpen = false }) {
-                            PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
-                            RecommendationControls(recommendations)
-                            BackupControls(local.loaded)
-                            FeedCacheControls(home, subscriptions)
+                            SettingsGroup(stringResource(R.string.gesture_settings)) {
+                                PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
+                            }
+                            SettingsGroup(stringResource(R.string.rec_title)) { RecommendationControls(recommendations) }
+                            SettingsGroup(stringResource(R.string.backup_title)) { BackupControls(local.loaded) }
+                            SettingsGroup(stringResource(R.string.cache_title)) { FeedCacheControls(home, subscriptions) }
                         }
                     }
                     else -> holder.SaveableStateProvider("you") {
