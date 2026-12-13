@@ -34,7 +34,8 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     private val commentPages = PageRegistry(capacity = 600)
     private val mutex = Mutex()
     private val service by lazy {
-        NewPipe.init(HttpDownloader())
+        NewPipe.init(HttpDownloader(), org.schabi.newpipe.extractor.localization.Localization("th", "TH"),
+            org.schabi.newpipe.extractor.localization.ContentCountry("TH"))
         NewPipe.getService("YouTube")
     }
     private val mapper by lazy { VideoMapper(service) }
