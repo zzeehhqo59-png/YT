@@ -59,4 +59,5 @@ dependencies {
     implementation(project(":feature:subscriptions"))
     implementation(project(":feature:profile"))
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }
