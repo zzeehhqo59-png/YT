@@ -6,7 +6,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -17,13 +19,13 @@ import io.github.zzeehhqo59.yt.core.settings.ThemePreference
 @Composable
 fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
                   onThemeChange: (ThemePreference) -> Unit, onDiagnostics: () -> Unit, onBack: () -> Unit, libraryContent: @Composable () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.profile_back)) }
             Text(stringResource(R.string.profile_settings), style = MaterialTheme.typography.headlineSmall)
         }
-        Text(stringResource(R.string.profile_theme), style = MaterialTheme.typography.titleMedium)
+        SettingsGroup(stringResource(R.string.profile_theme)) {
         Column(Modifier.selectableGroup()) {
             ThemePreference.entries.forEach { option ->
                 val label = when (option) {
@@ -42,11 +44,30 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
             }
         }
         if (saveFailed) Text(stringResource(R.string.profile_settings_error), color = MaterialTheme.colorScheme.error)
-        HorizontalDivider()
+        }
         libraryContent()
-        HorizontalDivider()
         OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.profile_diag))
+        }
+    }
+}
+
+/** A compact settings category with a stable, accessible expansion control. */
+@Composable
+fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }
+                .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(if (expanded) "⌃" else "⌄", style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (expanded) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         }
     }
 }
