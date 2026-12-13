@@ -2,6 +2,8 @@ package io.github.zzeehhqo59.yt
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.CancellationException
 import android.text.Html
 import android.text.style.URLSpan
 import io.github.zzeehhqo59.yt.core.database.*
@@ -19,11 +21,12 @@ import java.util.zip.ZipFile
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class TakeoutPreview(val library: LibraryBackup, val files: Int, val skippedFiles: Int, val skippedRows: Int)
+internal data class TakeoutPreview(val library: LibraryBackup, val files: Int, val skippedFiles: Int, val skippedRows: Int,
+                                 val failedFiles: Int = 0, val failedArchives: Int = 0, val indexOnly: Boolean = false)
 
 /** Read only recognized YouTube exports. No archive paths are extracted or interpreted as code. */
 internal object TakeoutImporter {
-    private const val MAX_ARCHIVE = 512L * 1024 * 1024
+    private const val MAX_ARCHIVE = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRY = 24 * 1024 * 1024
     private const val MAX_TOTAL = 64L * 1024 * 1024
     private const val MAX_ROWS = 20_000
@@ -34,60 +37,96 @@ internal object TakeoutImporter {
     private val endCell = Regex("</div\\s*>", RegexOption.IGNORE_CASE)
 
     fun read(context: Context, uris: List<Uri>): TakeoutPreview {
-        require(uris.isNotEmpty() && uris.size <= 12)
+        require(uris.isNotEmpty() && uris.size <= 24)
         val acc = Accumulator()
         var total = 0L
-        for (uri in uris.distinct()) {
-            val temp = File.createTempFile("yt-takeout-", ".zip", context.cacheDir)
+        var indexFound = false
+        var recognized = 0
+        var failedFiles = 0
+        var failedArchives = 0
+        fun consume(kind: String, input: InputStream) {
+            recognized++
             try {
+                val bytes = bounded(input)
+                total += bytes.size
+                require(total <= MAX_TOTAL)
+                val content = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+                val part = Accumulator()
+                when (kind) {
+                    "watch-json" -> jsonHistory(content, false, part)
+                    "search-json" -> jsonHistory(content, true, part)
+                    "watch-html" -> htmlHistory(content, false, part)
+                    "search-html" -> htmlHistory(content, true, part)
+                    "subscriptions" -> subscriptions(content, part)
+                    "music" -> playlist(content, "YouTube Music", true, part)
+                    else -> playlist(content, kind.removePrefix("playlist:"), false, part)
+                }
+                require(acc.count.toLong() + part.count <= MAX_ROWS)
+                acc.merge(part)
+                acc.files++
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { failedFiles++; acc.skippedFiles++ }
+        }
+        for (uri in uris.distinct()) {
+            var temp: File? = null
+            try {
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                } ?: uri.lastPathSegment.orEmpty()
+                val direct = identify(name, standalone = true)
+                if (name.endsWith("archive_browser.html", true)) { indexFound = true; acc.skippedFiles++; continue }
+                if (direct != null) {
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use { consume(direct, it) }
+                    continue
+                }
+                if (name.endsWith(".csv", true) || name.endsWith(".json", true) || name.endsWith(".html", true)) {
+                    acc.skippedFiles++; continue
+                }
+                val archive = File.createTempFile("yt-takeout-", ".zip", context.cacheDir)
+                temp = archive
                 requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-                    temp.outputStream().use { output ->
+                    archive.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var size = 0L
+                        val budget = minOf(MAX_ARCHIVE, (context.cacheDir.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0))
                         while (true) {
                             val n = input.read(buffer)
                             if (n < 0) break
                             size += n
-                            require(size <= MAX_ARCHIVE) { "Archive too large" }
+                            require(size <= budget)
                             output.write(buffer, 0, n)
                         }
                     }
                 }
-                ZipFile(temp).use { zip ->
-                    require(zip.size() <= 10_000)
+                ZipFile(archive).use { zip ->
+                    require(zip.size() <= 20_000)
                     val entries = zip.entries()
                     while (entries.hasMoreElements()) {
                         val entry = entries.nextElement()
                         if (entry.isDirectory) continue
+                        if (entry.name.substringAfterLast('/').equals("archive_browser.html", true)) indexFound = true
                         val kind = identify(entry.name)
                         if (kind == null) { acc.skippedFiles++; continue }
-                        require(entry.size in 0..MAX_ENTRY.toLong())
-                        val bytes = zip.getInputStream(entry).use { bounded(it) }
-                        total += bytes.size
-                        require(total <= MAX_TOTAL)
-                        val content = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
-                        acc.files++
-                        when (kind) {
-                            "watch-json" -> jsonHistory(content, false, acc)
-                            "search-json" -> jsonHistory(content, true, acc)
-                            "watch-html" -> htmlHistory(content, false, acc)
-                            "search-html" -> htmlHistory(content, true, acc)
-                            "subscriptions" -> subscriptions(content, acc)
-                            "music" -> playlist(content, "YouTube Music", true, acc)
-                            else -> playlist(content, kind.removePrefix("playlist:"), false, acc)
+                        if (entry.size > MAX_ENTRY || total >= MAX_TOTAL) {
+                            recognized++; failedFiles++; acc.skippedFiles++; continue
                         }
-                        require(acc.count <= MAX_ROWS) { "Too many rows" }
+                        zip.getInputStream(entry).use { consume(kind, it) }
                     }
                 }
-            } finally { temp.delete() }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { failedArchives++ }
+            finally { temp?.delete() }
         }
-        return acc.preview()
+        return acc.preview().copy(failedFiles = failedFiles, failedArchives = failedArchives,
+            indexOnly = indexFound && recognized == 0 && failedArchives == 0)
     }
 
-    private fun identify(path: String): String? {
-        val parts = path.split('/')
-        if (parts.any { it == ".." || it == "." } || parts.none { it.lowercase(Locale.ROOT).startsWith("youtube") }) return null
-        val file = parts.last().lowercase(Locale.ROOT)
+    internal fun identify(path: String, standalone: Boolean = false): String? {
+        val parts = path.replace('\\\\', '/').split('/').filter { it.isNotBlank() }
+        if (parts.isEmpty() || parts.any { it == ".." || it == "." }) return null
+        val file = parts.last().trim().lowercase(Locale.ROOT)
+        val youtubePath = parts.any { it.contains("youtube", ignoreCase = true) }
+        if (!standalone && !youtubePath && parts.none { it.equals("history", true) || it.equals("subscriptions", true) || it == "ประวัติ" || it == "การติดตาม" }) return null
         return when (file) {
             "subscriptions.csv", "การติดตาม.csv" -> "subscriptions"
             "watch-history.json", "ประวัติการดู.json", "ประวัติการรับชม.json" -> "watch-json"
@@ -96,8 +135,9 @@ internal object TakeoutImporter {
             "search-history.html", "ประวัติการค้นหา.html" -> "search-html"
             "music library songs.csv", "เพลงในคลังเพลง.csv" -> "music"
             else -> {
-                if (!file.endsWith(".csv") || parts.none { it.equals("playlists", true) || it == "เพลย์ลิสต์" }) return null
+                if (!file.endsWith(".csv") || (!standalone && parts.none { it.equals("playlists", true) || it == "เพลย์ลิสต์" || it == "รายการเล่น" })) return null
                 if (file in setOf("playlists.csv", "เพลย์ลิสต์.csv")) return null
+                if (standalone && !file.contains("videos") && !file.contains("วิดีโอ") && file !in setOf("watch later.csv", "ดูภายหลัง.csv", "likes.csv", "dislikes.csv")) return null
                 val name = parts.last().dropLast(4).replace(Regex("[- ](?:videos|วิดีโอ)$", RegexOption.IGNORE_CASE), "").trim()
                 name.takeIf { it.isNotBlank() }?.let { "playlist:" + it.take(100) }
             }
@@ -152,11 +192,11 @@ internal object TakeoutImporter {
         .firstOrNull { value.startsWith(it, ignoreCase = true) }?.let { value.substring(it.length).trim() }
 
     internal fun parseTime(value: String): Long? {
-        val text = value.trim().replace('\u00a0', ' ').replace(" ICT", " GMT+07:00")
+        val text = value.trim().replace('\u00a0', ' ').replace(" ICT", " GMT+07:00").replace(" GMT+7", " GMT+07:00").replace(" น.", "")
         runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()?.takeIf { it >= 0 }?.let { return it }
         runCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()?.takeIf { it >= 0 }?.let { return it }
         for (locale in listOf(Locale.US, Locale("th", "TH"))) {
-            for (pattern in listOf("MMM d, yyyy, h:mm:ss a z", "MMM d, yyyy, h:mm:ss a", "d MMM yyyy HH:mm:ss z",
+            for (pattern in listOf("d MMM yyyy HH:mm:ss z", "d MMM yyyy, HH:mm:ss z", "d MMM yyyy HH:mm:ss", "yyyy-MM-dd HH:mm:ss z", "MMM d, yyyy, h:mm:ss a z", "MMM d, yyyy, h:mm:ss a", "d MMM yyyy HH:mm:ss z",
                 "d MMM yyyy, HH:mm:ss z", "d MMM yyyy HH:mm:ss", "d MMM yyyy, HH:mm:ss",
                 "d MMM yyyy, h:mm:ss a z", "d MMM yyyy h:mm:ss a z")) {
                 val pos = ParsePosition(0)
@@ -248,7 +288,7 @@ internal object TakeoutImporter {
             val id = row.getOrNull(0)?.trim()
             val title = row.getOrNull(2)?.let { cleaned(it, 4096) }
             if (id == null || !channelId.matches(id) || title.isNullOrBlank()) { acc.skippedRows++; continue }
-            acc.channels.putIfAbsent(id, SubscriptionRow(id, title, "https://www.youtube.com/channel/$id", null, 0L))
+            acc.channels.putIfAbsent(id, SubscriptionRow(id, title, "https://www.youtube.com/channel/$id", null, System.currentTimeMillis()))
         }
     }
 
@@ -288,6 +328,18 @@ internal object TakeoutImporter {
         var skippedFiles = 0
         var skippedRows = 0
         val count get() = history.size + saved.size + channels.size + searches.size + playlists.size + playlists.values.sumOf { it.size }
+
+        fun merge(part: Accumulator) {
+            part.history.values.forEach { watch(it.video, it.watchedAt) }
+            part.saved.forEach { (key, row) -> if (saved[key]?.savedAt?.let { it >= row.savedAt } != true) saved[key] = row }
+            part.channels.forEach { (key, row) -> channels.putIfAbsent(key, row) }
+            part.searches.values.forEach { search(it.query, it.searchedAt) }
+            part.playlists.forEach { (name, rows) ->
+                val dest = playlists.getOrPut(name) { linkedMapOf() }
+                rows.forEach { (id, row) -> dest.putIfAbsent(id, row) }
+            }
+            skippedRows += part.skippedRows
+        }
 
         fun watch(video: StoredVideo, at: Long) {
             if (history[video.id]?.watchedAt?.let { it >= at } == true) return
