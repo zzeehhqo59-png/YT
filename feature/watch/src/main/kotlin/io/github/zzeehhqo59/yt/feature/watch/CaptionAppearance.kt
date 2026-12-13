@@ -12,7 +12,8 @@ fun applyCaptionAppearance(view: PlayerView, state: WatchState) {
         setApplyEmbeddedFontSizes(false)
         setFractionalTextSize(0.0533f * value.size / 100f)
         val alpha = (value.background * 255 / 100).coerceIn(0, 255)
-        setStyle(CaptionStyleCompat(value.color, alpha shl 24, 0,
+        val foreground = (value.color and 0x00FFFFFF) or ((value.opacity * 255 / 100).coerceIn(0, 255) shl 24)
+        setStyle(CaptionStyleCompat(foreground, alpha shl 24, 0,
             CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null))
     }
 }
