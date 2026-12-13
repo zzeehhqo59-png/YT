@@ -105,7 +105,8 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     override suspend fun playback(videoId: String): PlaybackPlan = runProvider {
         val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
         val plan = StreamMapper.plan(info, mapper.summary(info))
-        PlaybackPlan(plan.video, plan.options, mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId })
+        PlaybackPlan(plan.video, plan.options, mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId },
+            plan.audioTracks, plan.captions, plan.description)
     }
 
     private fun listPage(scope: String, extractor: ListExtractor<InfoItem>, continuation: String?): VideoPage {
