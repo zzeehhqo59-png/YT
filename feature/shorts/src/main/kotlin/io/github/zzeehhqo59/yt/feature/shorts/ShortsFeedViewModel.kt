@@ -94,7 +94,16 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val turn = rotation++
                 val query = queries[Math.floorMod(turn, queries.size)]
                 fun collect(items: List<VideoSummary>) {
-                    items.asSequence().filter { it.isShort && prefs.allows(it) }.take(80 - candidates.size).forEach { candidates.putIfAbsent(it.id, it) }
+                    val seenIds = mutable.value.items.mapTo(hashSetOf()) { it.id }
+                    val perChannel = candidates.values.groupingBy { it.channelName.trim().lowercase() }.eachCount().toMutableMap()
+                    for (video in items) {
+                        if (candidates.size >= 80) break
+                        if (!video.isShort || !prefs.allows(video) || video.id in seenIds || video.id in candidates) continue
+                        val key = video.channelName.trim().lowercase()
+                        if (key.isNotBlank() && (perChannel[key] ?: 0) >= 4) continue
+                        candidates[video.id] = video
+                        perChannel[key] = (perChannel[key] ?: 0) + 1
+                    }
                 }
                 fun discover(items: List<VideoSummary>) {
                     items.mapNotNull { channelId(it.channelUrl) }.distinct().forEach { id ->
@@ -137,11 +146,11 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 while (seenChannels.size > 128) seenChannels.remove(seenChannels.first())
                 while (cursors.size > 48) cursors.remove(cursors.keys.first())
                 val latest = recommendations.state.value ?: prefs
+                val existing = mutable.value.items.filter(latest::allows)
                 val ranked = withContext(Dispatchers.Default) {
-                    ShortsRanker.rank(candidates.values.toList(), local, latest, System.currentTimeMillis())
+                    ShortsRanker.rank(candidates.values.toList(), local, latest, System.currentTimeMillis(), existing)
                 }
                 currentCoroutineContext().ensureActive()
-                val existing = mutable.value.items.filter(latest::allows)
                 val merged = (existing + ranked).distinctBy { it.id }.take(MAX_ITEMS)
                 val kind = (failure as? ExtractionFailure)?.kind
                 val limited = kind == FailureKind.RATE_LIMITED

@@ -2,6 +2,13 @@ package io.github.zzeehhqo59.yt.feature.search
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,11 +29,18 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                  loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
                  recent: List<String> = emptyList(), removeRecent: (String) -> Unit = {}, clearRecent: () -> Unit = {}) {
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val requester = remember { FocusRequester() }
+    val list = rememberLazyListState()
+    val editing = state.input.trim() != state.submitted || state.submitted.isEmpty()
+    LaunchedEffect(Unit) { if (state.input.isBlank() && state.submitted.isEmpty()) { requester.requestFocus(); keyboard?.show() } }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = state.input, onValueChange = edit, modifier = Modifier.weight(1f),
+                value = state.input, onValueChange = edit, modifier = Modifier.weight(1f).focusRequester(requester),
+                shape = MaterialTheme.shapes.extraLarge,
+                trailingIcon = if (state.input.isNotEmpty()) { { TextButton(onClick = { edit(""); requester.requestFocus(); keyboard?.show() }) { Text("×", Modifier.semantics { contentDescription = "Clear search" }, style = MaterialTheme.typography.titleLarge) } } } else null,
                 label = { Text(stringResource(R.string.search_hint)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); submit() })
@@ -35,12 +49,12 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                 Text(stringResource(R.string.search_go))
             }
         }
-        if (state.loading) {
+        if (!editing && state.loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+            LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)) {
-                if (state.input.isBlank() && recent.isNotEmpty()) {
+                if (editing && state.input.isBlank() && recent.isNotEmpty()) {
                     item {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.recent_searches), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -56,13 +70,33 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                         }
                     }
                 }
-                if (state.submitted.isEmpty() && (recent.isEmpty() || state.input.isNotBlank())) item {
+                if (editing && state.input.isNotBlank()) {
+                    val query = state.input.trim()
+                    val suggestions = (state.suggestions + recent.filter { it.contains(query, ignoreCase = true) })
+                        .filter { it.isNotBlank() }.distinct().take(10)
+                    items(suggestions, key = { "suggestion:" + it }) { suggestion ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { edit(suggestion); focus.clearFocus(); keyboard?.hide(); submit() },
+                                modifier = Modifier.weight(1f)) {
+                                Text(suggestion, Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            TextButton(onClick = { edit(suggestion); requester.requestFocus(); keyboard?.show() }) {
+                                Text("↖")
+                            }
+                        }
+                    }
+                }
+                if (editing && state.suggestions.isEmpty() && state.input.isNotBlank()) item {
                     Text(stringResource(R.string.search_idle), Modifier.padding(20.dp))
-                } else if (state.submitted.isNotEmpty() && state.items.isEmpty() && state.error == null) item {
+                }
+                if (!editing && state.submitted.isEmpty() && (recent.isEmpty() || state.input.isNotBlank())) item {
+                    Text(stringResource(R.string.search_idle), Modifier.padding(20.dp))
+                } else if (!editing && state.submitted.isNotEmpty() && state.items.isEmpty() && state.error == null) item {
                     Text(stringResource(R.string.search_empty), Modifier.padding(20.dp))
                 }
-                items(state.items, key = { it.id }) { video -> VideoCard(video, onChannelOpen) { focus.clearFocus(); onVideoOpen(video) } }
-                state.error?.let { error ->
+                if (!editing) items(state.items, key = { it.id }) { video -> VideoCard(video, onChannelOpen) { focus.clearFocus(); onVideoOpen(video) } }
+                if (!editing) state.error?.let { error ->
                     item {
                         val message = when (error.kind) {
                             FailureKind.NETWORK -> R.string.search_network_error
@@ -77,7 +111,7 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                         }
                     }
                 }
-                if (state.next != null && state.error == null) item {
+                if (!editing && state.next != null && state.error == null) item {
                     Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                         if (state.loadingMore) CircularProgressIndicator()
                         else OutlinedButton(onClick = loadMore) { Text(stringResource(R.string.search_more)) }

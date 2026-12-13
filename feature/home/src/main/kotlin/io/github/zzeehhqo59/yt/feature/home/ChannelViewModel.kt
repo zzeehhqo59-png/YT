@@ -9,15 +9,16 @@ import io.github.zzeehhqo59.yt.core.model.ChannelSummary
 import io.github.zzeehhqo59.yt.engine.extractor_api.ChannelProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class ChannelHeaderState(val channel: ChannelSummary? = null, val loading: Boolean = false, val error: String? = null, val url: String? = null)
+data class ChannelHeaderState(val channel: ChannelSummary? = null, val loading: Boolean = false, val error: String? = null, val url: String? = null, val tab: String = "home")
 
 class ChannelViewModel(private val provider: ChannelProvider, private val diagnostics: DiagnosticStore) : ViewModel() {
-    private val controller = FeedController(viewModelScope, diagnostics, Operation.CHANNEL_UPLOADS) { id, token ->
-        provider.uploads(id, token)
+    private val controller = FeedController(viewModelScope, diagnostics, Operation.CHANNEL_UPLOADS) { key, token ->
+        provider.content(key.substringAfter('|'), key.substringBefore('|'), token)
     }
     val feed = controller.state
     private val mutable = MutableStateFlow(ChannelHeaderState())
@@ -38,10 +39,14 @@ class ChannelViewModel(private val provider: ChannelProvider, private val diagno
         job = viewModelScope.launch {
             try {
                 val info = provider.channel(target)
+                ensureActive()
+                if (url != target) return@launch
                 mutable.value = ChannelHeaderState(channel = info, url = target)
-                if (info.hasVideos) controller.open(info.id)
+                loadTab(info, "home")
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
+                ensureActive()
+                if (url != target) return@launch
                 val kind = (error as? io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure)?.kind
                 val code = when (kind) {
                     io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind.NETWORK -> ErrorCode.NETWORK
@@ -52,6 +57,17 @@ class ChannelViewModel(private val provider: ChannelProvider, private val diagno
                 mutable.value = ChannelHeaderState(error = event.code.id + " · " + event.traceId.take(8), url = target)
             }
         }
+    }
+    fun selectTab(tab: String) {
+        val info = mutable.value.channel ?: return
+        if (tab != "home" && tab !in info.availableTabs) return
+        if (mutable.value.tab == tab) return
+        mutable.value = mutable.value.copy(tab = tab)
+        loadTab(info, tab)
+    }
+    private fun loadTab(info: ChannelSummary, tab: String) {
+        val source = if (tab == "home") listOf("videos", "shorts", "livestreams").firstOrNull { it in info.availableTabs } else tab
+        if (source == null) controller.clear() else controller.open(source + "|" + info.id)
     }
     fun trimMemory() = controller.trimMemory()
     fun refresh() = controller.refresh()

@@ -9,6 +9,8 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -19,14 +21,45 @@ class SearchViewModel(private val repository: SearchRepository, private val diag
     private val mutable = MutableStateFlow(SearchUiState())
     val state = mutable.asStateFlow()
     private var job: Job? = null
+    private var suggestionJob: Job? = null
+    private var suggestionCooldown = 0L
 
     fun trimMemory() { repository.trimMemory() }
 
-    fun editQuery(value: String) { mutable.update { it.copy(input = value.take(300)) } }
+    fun resetSession() {
+        job?.cancel()
+        suggestionJob?.cancel()
+        mutable.value = SearchUiState()
+    }
+
+    fun editQuery(value: String) {
+        val input = value.take(300)
+        suggestionJob?.cancel()
+        mutable.update { it.copy(input = input, suggestions = emptyList()) }
+        val query = input.trim()
+        if (query.isEmpty() || query == mutable.value.submitted ||
+            android.os.SystemClock.elapsedRealtime() < suggestionCooldown) return
+        suggestionJob = viewModelScope.launch {
+            delay(350)
+            try {
+                val values = repository.suggestions(query)
+                ensureActive()
+                if (mutable.value.input == input && mutable.value.submitted != query) {
+                    mutable.update { it.copy(suggestions = values.filter { text -> text.isNotBlank() }.distinct().take(10)) }
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                if ((failure as? ExtractionFailure)?.kind == FailureKind.RATE_LIMITED)
+                    suggestionCooldown = android.os.SystemClock.elapsedRealtime() + 60_000
+            }
+        }
+    }
 
     fun submit() {
         val query = mutable.value.input.trim()
         if (query.isEmpty()) return
+        suggestionJob?.cancel()
+        mutable.update { it.copy(input = query, suggestions = emptyList()) }
         onSearch(query)
         start(query, null, refresh = false)
     }
@@ -55,6 +88,7 @@ class SearchViewModel(private val repository: SearchRepository, private val diag
         job = viewModelScope.launch {
             try {
                 val result = repository.search(query, token, refresh)
+                ensureActive()
                 mutable.update {
                     it.copy(items = if (more) (it.items + result.items).distinctBy { video -> video.id } else result.items,
                         next = result.continuation, loading = false, loadingMore = false, error = null)
@@ -62,6 +96,7 @@ class SearchViewModel(private val repository: SearchRepository, private val diag
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                ensureActive()
                 val kind = (failure as? ExtractionFailure)?.kind ?: FailureKind.PROVIDER
                 val code = when (kind) {
                     FailureKind.NETWORK -> ErrorCode.NETWORK

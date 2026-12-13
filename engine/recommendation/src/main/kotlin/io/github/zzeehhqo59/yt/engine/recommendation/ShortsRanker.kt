@@ -9,9 +9,10 @@ import kotlin.math.pow
 /** Local ranking, never claims to reproduce the service's private ranking. */
 object ShortsRanker {
     fun rank(candidates: List<VideoSummary>, library: LibrarySnapshot,
-             settings: RecommendationSettings, now: Long): List<VideoSummary> {
-        val valid = candidates.filter { it.isShort && settings.allows(it) }.distinctBy { it.id }
-        if (!settings.enabled) return valid
+             settings: RecommendationSettings, now: Long, previous: List<VideoSummary> = emptyList()): List<VideoSummary> {
+        val seen = previous.mapTo(hashSetOf()) { it.id }
+        val valid = candidates.filter { it.isShort && settings.allows(it) && it.id !in seen }.distinctBy { it.id }
+        if (!settings.enabled) return diversify(valid, previous)
         val profile = buildProfile(library, settings, now)
         val shortChannels = mutableMapOf<String, Pair<Double, Double>>()
         library.history.asSequence().take(500).forEach { row ->
@@ -41,11 +42,30 @@ object ShortsRanker {
                 .05 * freshness + .05 * 50 + .05 * popularity + .15 * choice - penalty - skipPenalty
             v to score
         }.sortedWith(compareByDescending<Pair<VideoSummary, Double>> { it.second }.thenBy { it.first.id }).toMutableList()
+        return diversify(scored.map { it.first }, previous)
+    }
+
+    /** Keep the ranked order when possible; relax limits only for scarce inventory. */
+    private fun diversify(ordered: List<VideoSummary>, previous: List<VideoSummary>): List<VideoSummary> {
+        val pool = ordered.toMutableList()
         val result = mutableListOf<VideoSummary>()
-        fun key(v: VideoSummary) = channelKey(v.channelUrl) ?: v.channelName.lowercase()
-        while (scored.isNotEmpty()) {
-            val next = scored.indexOfFirst { result.lastOrNull()?.let(::key) != key(it.first) }
-            result.add(scored.removeAt(next.coerceAtLeast(0)).first)
+        val recent = ArrayDeque(previous.takeLast(9))
+        fun key(v: VideoSummary) = channelKey(v.channelUrl) ?: v.channelName.trim().lowercase(java.util.Locale.ROOT)
+        while (pool.isNotEmpty()) {
+            fun eligible(v: VideoSummary, gap: Int, cap: Boolean): Boolean {
+                val k = key(v)
+                if (k.isBlank()) return true
+                return recent.takeLast(gap).none { key(it) == k } &&
+                    (!cap || recent.count { key(it) == k } < 2)
+            }
+            val next = pool.indexOfFirst { eligible(it, 3, true) }.takeIf { it >= 0 }
+                ?: pool.indexOfFirst { eligible(it, 1, true) }.takeIf { it >= 0 }
+                ?: pool.indexOfFirst { eligible(it, 1, false) }.takeIf { it >= 0 }
+                ?: 0
+            val video = pool.removeAt(next)
+            result.add(video)
+            recent.addLast(video)
+            if (recent.size > 9) recent.removeFirst()
         }
         return result
     }
