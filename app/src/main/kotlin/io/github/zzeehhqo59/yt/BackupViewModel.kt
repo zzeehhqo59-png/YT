@@ -14,9 +14,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class BackupMessage { EXPORTED, IMPORTED, EXPORT_FAILED, INVALID_FILE, IMPORT_FAILED }
-data class BackupUiState(val busy: Boolean = false, val preview: LibraryBackup? = null, val message: BackupMessage? = null)
+internal data class BackupUiState(val busy: Boolean = false, val preview: LibraryBackup? = null, val message: BackupMessage? = null, val takeout: TakeoutResult? = null)
 
-class BackupViewModel(application: Application) : AndroidViewModel(application) {
+internal class BackupViewModel(application: Application) : AndroidViewModel(application) {
     private val library = AppGraph.library(application)
     private val resolver = application.contentResolver
     private val mutable = MutableStateFlow(BackupUiState())
@@ -42,10 +42,20 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         mutable.value = BackupUiState(busy = true)
         viewModelScope.launch {
             try {
+                // Only the versioned YT backup format can enter the restore confirmation.
+                // Other supported data is imported as subscriptions without a second prompt.
                 val backup = withContext(Dispatchers.IO) {
-                    requireNotNull(resolver.openInputStream(uri)).use { BackupCodec.read(it) }
+                    try { requireNotNull(resolver.openInputStream(uri)).use { BackupCodec.read(it) } }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { null }
                 }
-                mutable.value = BackupUiState(preview = backup)
+                if (backup != null) mutable.value = BackupUiState(preview = backup)
+                else {
+                    val result = withContext(Dispatchers.IO) {
+                        TakeoutImporter.importFiles(getApplication<Application>(), listOf(uri)) { batch -> library.importTakeout(batch) }
+                    }
+                    mutable.value = BackupUiState(takeout = result)
+                }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { mutable.value = BackupUiState(message = BackupMessage.INVALID_FILE) }
         }
