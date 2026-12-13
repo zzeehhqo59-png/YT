@@ -177,7 +177,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     }) {
     Scaffold(
         topBar = {
-            if (!shortsVisible) Surface {
+            if (!shortsVisible && channelUrl == null) Surface {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_yt), contentDescription = null, tint = androidx.compose.ui.graphics.Color.Unspecified)
@@ -219,7 +219,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 holder.SaveableStateProvider("channel:" + channelUrl) {
                     val currentHeader = if (header.url == channelUrl) header else ChannelHeaderState(loading = true)
                     ChannelScreen(currentHeader, feed, ::backChannel, channel::reload, channel::refresh,
-                        channel::more, channel::retry, ::openVideo, ::openChannel) { info ->
+                        channel::more, channel::retry, ::openVideo, ::openChannel,
+                        onSearch = { clearChannels(); startSearch() }, selectTab = channel::selectTab) { info ->
                         Column(Modifier.padding(horizontal = 16.dp)) {
                             LibraryStatus(local, library)
                             val subscribed = local.subscribed(info.id)
