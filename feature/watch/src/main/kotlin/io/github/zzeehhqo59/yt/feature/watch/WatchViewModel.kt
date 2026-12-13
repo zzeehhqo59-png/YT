@@ -73,6 +73,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private val initialLanguages = viewModelScope.async { preferences.readLanguages() }
     private var languageLoaded = false
     private var preferredAudioLanguage: String? = null
+    private var manualAudioId: String? = null
     private var preferredCaptionLanguage: String? = null
     private var captionsEnabledForVideo = false
     private val initialCaptionDefaults = viewModelScope.async { preferences.readCaptionDefaults() }
@@ -234,6 +235,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         shortMode = short != null
         player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
+        preferredAudioLanguage = null
+        manualAudioId = null
         options = emptyList()
         audioTracks = emptyList()
         captions = emptyList()
@@ -350,19 +353,19 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             val choice = nativeAudioChoices(player).firstOrNull { it.id == id }
             if (id != null && choice == null) return
             chooseNativeAudio(player, choice)
+            manualAudioId = id
             preferredAudioLanguage = choice?.language
             mutable.update { it.copy(selectedAudioId = null, languageSaveFailed = false) }
-            languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
             return
         }
-        val track = audioTracks.firstOrNull { it.id == id }
+        val track = if (id == null) audioTracks.firstOrNull { it.original } else audioTracks.firstOrNull { it.id == id }
         if (id != null && track == null) return
-        if (mutable.value.selectedAudioId == id) return
+        if (mutable.value.selectedAudioId == track?.id && manualAudioId == id) return
         val choices = if (track == null) options else options.filter { it.kind == SourceKind.MERGED }
         val option = QualitySelector.choose(choices, mutable.value.preferredHeight ?: mutable.value.actualHeight) ?: return
+        manualAudioId = id
         preferredAudioLanguage = track?.language
-        mutable.update { it.copy(selectedAudioId = id, languageSaveFailed = false) }
-        languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
+        mutable.update { it.copy(selectedAudioId = track?.id, languageSaveFailed = false) }
         restartTracks(option)
     }
 
@@ -376,7 +379,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             preferredCaptionLanguage = choice?.language
             captionsEnabledForVideo = choice != null
             mutable.update { it.copy(selectedCaptionId = null, languageSaveFailed = false) }
-            languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
+            languageWrites.trySend(null to preferredCaptionLanguage)
             return
         }
         val track = captions.firstOrNull { it.id == id }
@@ -387,7 +390,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         preferredCaptionLanguage = track?.language
         captionsEnabledForVideo = track != null
         mutable.update { it.copy(selectedCaptionId = id, languageSaveFailed = false) }
-        languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
+        languageWrites.trySend(null to preferredCaptionLanguage)
         restartTracks(option)
     }
 
@@ -434,8 +437,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     mutable.update { it.copy(preferredHeight = preferredHeight) }
                 }
                 if (!languageLoaded) {
-                    val saved = initialLanguages.await()
-                    preferredAudioLanguage = saved.first
+                    initialLanguages.await()
                     val defaults = initialCaptionDefaults.await()
                     if (!captionDefaultsEdited) mutableCaptionDefaults.value = defaults
                     languageLoaded = true
@@ -450,10 +452,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 coroutineContext.ensureActive()
                 if (videoId != id) return@launch
                 options = plan.options
-                audioTracks = plan.audioTracks.takeIf { options.any { option -> option.kind == SourceKind.MERGED } && it.size > 1 }.orEmpty()
+                audioTracks = plan.audioTracks.takeIf { options.any { option -> option.kind == SourceKind.MERGED } }.orEmpty()
                 captions = plan.captions
-                val selectedAudio = audioTracks.firstOrNull { refresh && it.id == mutable.value.selectedAudioId }
-                    ?: audioTracks.firstOrNull { preferredAudioLanguage != null && it.language == preferredAudioLanguage }
+                val selectedAudio = audioTracks.firstOrNull { refresh && it.id == manualAudioId }
+                    ?: audioTracks.firstOrNull { it.original }
+                if (manualAudioId == null) preferredAudioLanguage = selectedAudio?.language
                 val preferred = preferredCaptionLanguage
                 val orderedCaptions = captions.sortedBy { it.automatic }
                 val selectedCaption = if (!captionsEnabledForVideo) null else
