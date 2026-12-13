@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import io.github.zzeehhqo59.yt.core.model.ChannelPlaylist
 import io.github.zzeehhqo59.yt.designsystem.VideoCard
+import io.github.zzeehhqo59.yt.designsystem.PlaylistDetail
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +51,9 @@ fun ChannelScreen(header: ChannelHeaderState, feed: FeedState, close: () -> Unit
                   refresh: () -> Unit, more: () -> Unit, retry: () -> Unit, open: (VideoSummary) -> Unit,
                   channel: (String) -> Unit, onSearch: (() -> Unit)? = null,
                   selectTab: (String) -> Unit = {}, onShortOpen: (VideoSummary) -> Unit = open,
-                  onPlaylist: (ChannelPlaylist) -> Unit = {}, closePlaylist: () -> Unit = {}, subscriptionAction: @Composable (ChannelSummary) -> Unit = {}) {
+                  onPlaylist: (ChannelPlaylist) -> Unit = {}, closePlaylist: () -> Unit = {},
+                  playPlaylist: (ChannelPlaylist) -> Unit = {}, downloadPlaylist: (ChannelPlaylist) -> Unit = {},
+                  playlistProgress: (String) -> Float? = { null }, subscriptionAction: @Composable (ChannelSummary) -> Unit = {}) {
     val holder = rememberSaveableStateHolder()
     val info = header.channel
     var details by rememberSaveable(info?.id) { mutableStateOf(false) }
@@ -74,7 +77,15 @@ fun ChannelScreen(header: ChannelHeaderState, feed: FeedState, close: () -> Unit
             }
             info != null -> holder.SaveableStateProvider(header.tab + (header.selectedPlaylist?.id ?: "")) {
                 val list = rememberLazyListState()
-                if (header.tab == "home" || (header.tab == "playlists" && header.selectedPlaylist == null)) {
+                if (header.selectedPlaylist != null) {
+                    val playlist = header.selectedPlaylist
+                    val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
+                    val subtitle = listOfNotNull(info.name, playlist.videoCount?.let { "$it " + if (thai) "วิดีโอ" else "videos" }).joinToString(" · ")
+                    PlaylistDetail(playlist.title, subtitle, playlist.thumbnailUrl ?: feed.items.firstOrNull()?.thumbnailUrl,
+                        feed.items, open, channel, playAll = { playPlaylist(playlist) }, downloadAll = { downloadPlaylist(playlist) },
+                        modifier = Modifier.weight(1f), progress = playlistProgress, loading = feed.loading || feed.loadingMore,
+                        hasMore = feed.next != null, onMore = more, error = feed.error?.code, retry = retry)
+                } else if (header.tab == "home" || (header.tab == "playlists" && header.selectedPlaylist == null)) {
                     PullToRefreshBox(isRefreshing = header.homeLoading || header.playlistLoading, onRefresh = refresh,
                         modifier = Modifier.weight(1f).fillMaxWidth()) {
                         LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
