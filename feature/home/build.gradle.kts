@@ -15,6 +15,8 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation(project(":engine:recommendation"))
+    implementation(project(":core:database"))
     implementation(project(":core:cache"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

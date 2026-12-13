@@ -1,0 +1,11 @@
+<resources>
+    <string name="rec_title">Recommendations</string>
+    <string name="rec_enabled">Learn from my activity</string>
+    <string name="rec_privacy">Interest ranking stays on this device. Related video, channel and topic queries go to the video provider. Turning learning off starts a new learning period when re-enabled; explicit hidden channels remain until reset.</string>
+    <string name="rec_reset">Reset recommendations</string>
+    <string name="rec_reset_confirm">Forget previous learning and hidden videos/channels? Your history, likes, subscriptions and playlists are kept.</string>
+    <string name="rec_failed">Recommendation settings could not be saved or loaded.</string>
+    <string name="rec_hide">Not interested</string>
+    <string name="rec_block">Do not recommend channel</string>
+    <string name="rec_block_confirm">Hide recommendations from %1$s on Home? You can undo this by resetting recommendations.</string>
+</resources>

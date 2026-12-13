@@ -1,0 +1,128 @@
+package io.github.zzeehhqo59.yt.engine.recommendation
+
+import android.content.Context
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
+import io.github.zzeehhqo59.yt.core.diagnostics.*
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+import java.io.IOException
+
+private val Context.recommendationData by preferencesDataStore("yt_recommendation_v1")
+
+/** Independent learning preferences. Neither cache clearing nor library backup changes these. */
+class RecommendationStore(context: Context, private val diagnostics: DiagnosticStore) {
+    private val data = context.applicationContext.recommendationData
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val requests = Channel<suspend () -> Unit>(128)
+    private val enabled = booleanPreferencesKey("enabled")
+    private val reset = longPreferencesKey("reset_at")
+    private val hidden = stringSetPreferencesKey("hidden_videos")
+    private val blocked = stringSetPreferencesKey("blocked_channels")
+    private val watch = stringSetPreferencesKey("watch_evidence")
+    private val mutable = MutableStateFlow<RecommendationSettings?>(null)
+    val state = mutable.asStateFlow()
+    private val failure = MutableStateFlow(false)
+    val failed = failure.asStateFlow()
+
+    init {
+        scope.launch {
+            data.data.retryWhen { error, _ ->
+                if (error !is IOException) false else {
+                    failure.value = true
+                    mutable.value = RecommendationSettings(enabled = false)
+                    diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_READ)
+                    delay(2_000)
+                    true
+                }
+            }.catch {
+                failure.value = true
+                mutable.value = RecommendationSettings(enabled = false)
+                diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_READ)
+            }.collect { p ->
+                mutable.value = RecommendationSettings(p[enabled] ?: true, p[reset] ?: 0,
+                    p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()))
+            }
+        }
+        scope.launch {
+            for (request in requests) {
+                try { request(); failure.value = false }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) {
+                    failure.value = true
+                    diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_WRITE)
+                }
+            }
+        }
+    }
+
+    private fun submit(action: suspend () -> Unit) {
+        if (requests.trySend(action).isFailure) {
+            failure.value = true
+            diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_WRITE)
+        }
+    }
+    fun setEnabled(value: Boolean) = submit {
+        data.edit { p ->
+            if ((p[enabled] ?: true) != value) {
+                p[enabled] = value
+                // Do not retrospectively learn from activity during pause.
+                p[reset] = System.currentTimeMillis()
+                p.remove(watch)
+            }
+        }
+    }
+    fun resetLearning() = submit {
+        data.edit { p ->
+            p[reset] = System.currentTimeMillis()
+            p.remove(watch); p.remove(hidden); p.remove(blocked)
+        }
+    }
+    fun hide(video: VideoSummary) = submit {
+        if (!video.id.matches(Regex("[A-Za-z0-9_-]{11}"))) return@submit
+        data.edit { p ->
+            val previous = p[hidden].orEmpty()
+            require(previous.size < 2000 || video.id in previous)
+            p[hidden] = previous + video.id
+        }
+    }
+    fun block(video: VideoSummary) {
+        val key = channelKey(video.channelUrl) ?: return
+        submit {
+            data.edit { p ->
+                val previous = p[blocked].orEmpty()
+                require(previous.size < 1000 || key in previous)
+                p[blocked] = previous + key
+            }
+        }
+    }
+
+    /** Small bounded per-video evidence; no stream URLs, no upload. */
+    fun recordWatch(id: String, deltaMs: Long, durationMs: Long, at: Long) {
+        if (state.value?.enabled != true || !id.matches(Regex("[A-Za-z0-9_-]{11}")) ||
+            deltaMs !in 1..10_000 || durationMs <= 0) return
+        submit {
+            data.edit { p ->
+                if (p[enabled] == false || at <= (p[reset] ?: 0)) return@edit
+                val rows = decode(p[watch].orEmpty()).toMutableMap()
+                val old = rows[id]
+                val total = ((old?.millis ?: 0) + deltaMs).coerceAtMost(durationMs.coerceAtMost(86_400_000L))
+                rows[id] = WatchEvidence(total, durationMs, at)
+                p[watch] = rows.entries.sortedByDescending { it.value.at }.take(500).map { (key, item) ->
+                    "$key|${item.millis}|${item.duration}|${item.at}"
+                }.toSet()
+            }
+        }
+    }
+
+    private fun decode(values: Set<String>): Map<String, WatchEvidence> = values.asSequence().take(500).mapNotNull { value ->
+        val parts = value.split('|')
+        if (parts.size != 4 || !parts[0].matches(Regex("[A-Za-z0-9_-]{11}"))) return@mapNotNull null
+        val ms = parts[1].toLongOrNull() ?: return@mapNotNull null
+        val duration = parts[2].toLongOrNull() ?: return@mapNotNull null
+        val at = parts[3].toLongOrNull() ?: return@mapNotNull null
+        if (ms <= 0 || duration <= 0 || ms > duration || at <= 0) null else parts[0] to WatchEvidence(ms, duration, at)
+    }.toMap()
+}

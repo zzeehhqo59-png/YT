@@ -80,6 +80,22 @@ class FeedControllerCacheTest {
         assertNull(disk.read("home"))
     }
 
+    @Test fun personalizedFallbackShowsPublicSnapshotWithoutPersistingRankedRows() = runBlocking {
+        val disk = HomeFeedCache(folder.newFolder())
+        disk.write("public", listOf(old))
+        val response = CompletableDeferred<VideoPage>()
+        val feed = FeedController(this, DiagnosticStore(), Operation.HOME_FEED, disk,
+            persist = { false }, diskReadKey = { "public" }) { _, _ -> response.await() }
+        feed.open("personal")
+        val cached = withTimeout(5_000) { feed.state.first { it.fromDisk && it.loading } }
+        assertEquals(listOf(old), cached.items)
+        response.complete(VideoPage(listOf(fresh), null))
+        withTimeout(5_000) { feed.state.first { it.loaded && !it.loading && !it.fromDisk } }
+        assertNull(disk.read("personal"))
+        assertEquals(listOf(old), disk.read("public")?.items)
+        feed.clearStored()
+    }
+
     @Test fun clearDuringRequestDoesNotRepopulateCache() = runBlocking {
         var now = System.currentTimeMillis() - 6 * 60_000L
         val disk = HomeFeedCache(folder.newFolder()) { now }

@@ -1,6 +1,7 @@
 package io.github.zzeehhqo59.yt
 
 import android.content.Context
+import io.github.zzeehhqo59.yt.engine.recommendation.RecommendationStore
 import io.github.zzeehhqo59.yt.core.cache.CacheManager
 import io.github.zzeehhqo59.yt.core.database.LocalLibrary
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
@@ -16,6 +17,10 @@ internal object AppGraph {
     @Volatile private var caches: CacheManager? = null
     fun cache(context: Context): CacheManager = caches ?: synchronized(this) {
         caches ?: CacheManager(context).also { caches = it }
+    }
+    @Volatile private var rec: RecommendationStore? = null
+    fun recommendations(context: Context): RecommendationStore = rec ?: synchronized(this) {
+        rec ?: RecommendationStore(context.applicationContext, diagnostics).also { rec = it }
     }
     val extractor by lazy { NewPipeAdapter(BuildConfig.EXTRACTOR_VERSION) }
 }

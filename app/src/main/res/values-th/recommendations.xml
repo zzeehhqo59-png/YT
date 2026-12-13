@@ -1,0 +1,11 @@
+<resources>
+    <string name="rec_title">การแนะนำวิดีโอ</string>
+    <string name="rec_enabled">เรียนรู้จากการใช้งาน</string>
+    <string name="rec_privacy">การจัดอันดับความสนใจอยู่ในเครื่อง แต่คำขอวิดีโอที่เกี่ยวข้อง ช่อง และคำค้นจะส่งไปยังผู้ให้บริการ เมื่อปิดแล้วเปิดใหม่จะเริ่มเรียนรู้จากช่วงใหม่ ช่องที่ซ่อนยังอยู่จนกว่าจะรีเซ็ต</string>
+    <string name="rec_reset">รีเซ็ตคำแนะนำ</string>
+    <string name="rec_reset_confirm">ล้างการเรียนรู้เดิม รวมถึงวิดีโอและช่องที่ซ่อนหรือไม่ ประวัติ วิดีโอที่ชอบ ช่องที่ติดตาม และเพลย์ลิสต์ยังอยู่</string>
+    <string name="rec_failed">ไม่สามารถบันทึกหรือโหลดการตั้งค่าการแนะนำได้</string>
+    <string name="rec_hide">ไม่สนใจ</string>
+    <string name="rec_block">ไม่แนะนำช่องนี้</string>
+    <string name="rec_block_confirm">ซ่อนคำแนะนำจากช่อง %1$s ในหน้าแรกหรือไม่ ยกเลิกได้ด้วยการรีเซ็ตคำแนะนำ</string>
+</resources>

@@ -1,0 +1,41 @@
+package io.github.zzeehhqo59.yt.engine.recommendation
+
+import io.github.zzeehhqo59.yt.core.database.*
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import org.junit.Assert.*
+import org.junit.Test
+
+class RecommendationTest {
+    private val now = 1_800_000_000_000L
+    private fun v(id: String, channel: String, title: String = "gaming review") =
+        VideoSummary(id, title, channel, null, 60, channelUrl = "https://www.youtube.com/channel/UC" + channel)
+
+    @Test fun weightedFormulaAndDecay() {
+        assertEquals(80.0, RecommendationFormula.home(90.0,85.0,80.0,70.0,65.0,90.0,60.0), 0.00001)
+        assertEquals(10.0, RecommendationFormula.decay(10.0, now, now), 0.001)
+        assertTrue(RecommendationFormula.decay(10.0, now - 7 * 86_400_000L, now) < 8)
+        assertTrue(RecommendationFormula.decay(10.0, now - 90 * 86_400_000L, now) < 3)
+    }
+
+    @Test fun hardFiltersDiversityAndDeduplication() {
+        val settings = RecommendationSettings(hidden = setOf("b"), blocked = setOf("channel/UCblocked"))
+        val p = buildProfile(LibrarySnapshot(loaded = true), settings, now)
+        val candidates = listOf(v("a","one"), v("b","one"), v("c","blocked"), v("a","one"), v("d","two"), v("e","one"))
+        val result = HomeRanker.rank(candidates.map { Candidate(it, CandidateSource.DISCOVERY) },p,settings,now)
+        assertEquals(setOf("a","d","e"), result.map { it.id }.toSet())
+        assertEquals(3, result.size)
+        assertEquals("two", result[1].channelName)
+    }
+
+    @Test fun resetAndPauseExcludeOldSignalsWithoutErasingLibrary() {
+        val row = HistoryRow(StoredVideo.from(v("a","one")), 59_000,60_000,now-1,true)
+        val library = LibrarySnapshot(loaded=true,history=listOf(row))
+        val old = buildProfile(library,RecommendationSettings(),now)
+        assertEquals(listOf("a"), old.seeds)
+        assertTrue(old.watchRatio.isEmpty()) // resume position does not count as true viewing.
+        val reset = buildProfile(library,RecommendationSettings(resetAt=now),now)
+        assertFalse(reset.hasSignals)
+        assertFalse(buildProfile(library,RecommendationSettings(enabled=false),now).hasSignals)
+        assertEquals(1,library.history.size)
+    }
+}
