@@ -399,7 +399,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun selectCaptionDefaults(value: CaptionDefaults) {
-        if (value.language != null && !value.language.matches(Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*"))) return
+        if (value.language?.matches(Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*")) == false) return
         captionDefaultsEdited = true
         mutableCaptionDefaults.value = value
         captionDefaultWrites.trySend(value)
