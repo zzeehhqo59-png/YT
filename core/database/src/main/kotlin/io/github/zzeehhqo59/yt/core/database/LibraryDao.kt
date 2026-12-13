@@ -32,6 +32,8 @@ internal interface LibraryDao {
     @Query("SELECT * FROM subscriptions ORDER BY subscribedAt DESC")
     fun subscriptions(): Flow<List<SubscriptionRow>>
     @Upsert suspend fun saveSubscription(row: SubscriptionRow)
+    @Query("UPDATE subscriptions SET avatarUrl = :avatar WHERE id = :id AND (avatarUrl IS NULL OR avatarUrl = '')")
+    suspend fun fillSubscriptionAvatar(id: String, avatar: String)
     @Query("DELETE FROM subscriptions WHERE id = :id")
     suspend fun removeSubscription(id: String)
 
