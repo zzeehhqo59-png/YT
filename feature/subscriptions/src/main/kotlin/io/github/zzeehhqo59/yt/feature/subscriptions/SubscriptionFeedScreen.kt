@@ -27,14 +27,15 @@ import io.github.zzeehhqo59.yt.designsystem.VideoCard
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm: SubscriptionFeedViewModel,
-                           open: (VideoSummary) -> Unit, channel: (String) -> Unit) {
+                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, showMembers: Boolean = true) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var manage by rememberSaveable { mutableStateOf(false) }
     val channels = snapshot.subscriptions
     val selected = selectedId?.takeIf { id -> channels.any { it.id == id } }
     val ids = channels.filter { selected == null || it.id == selected }.map { it.id }.sorted()
     val rawFeed by vm.state.collectAsStateWithLifecycle()
-    val feed = if (rawFeed.channelIds == ids) rawFeed else SubscriptionFeedState(total = ids.size, loading = ids.isNotEmpty())
+    val matchingFeed = if (rawFeed.channelIds == ids) rawFeed else SubscriptionFeedState(total = ids.size, loading = ids.isNotEmpty())
+    val feed = if (showMembers) matchingFeed else matchingFeed.copy(items = matchingFeed.items.filterNot { it.membersOnly })
     LaunchedEffect(snapshot.loaded, ids) { if (snapshot.loaded) vm.open(ids) }
     LaunchedEffect(snapshot.loaded, selected) { if (snapshot.loaded && selected == null) selectedId = null }
     Column(Modifier.fillMaxSize()) {
@@ -89,7 +90,7 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
                 items(feed.items, key = { it.id }) { video ->
                     val owner = channels.firstOrNull { row ->
                         video.channelUrl?.trimEnd('/')?.let { url ->
-                            url.substringAfterLast('/') == row.id
+                            url.substringAfterLast('/') == row.id || url == row.url.trimEnd('/')
                         } == true
                     }
                     val enriched = if (video.channelAvatarUrl.isNullOrBlank() && owner != null)
