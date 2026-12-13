@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import android.text.Html
 import android.text.style.URLSpan
 import io.github.zzeehhqo59.yt.core.database.*
@@ -21,36 +22,31 @@ import java.util.zip.ZipFile
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class TakeoutPreview(val library: LibraryBackup, val files: Int, val skippedFiles: Int, val skippedRows: Int,
-                                 val failedFiles: Int = 0, val failedArchives: Int = 0, val indexOnly: Boolean = false)
+internal data class TakeoutResult(val imported: Int, val readable: Int, val skipped: Int, val indexOnly: Boolean)
+
 
 /** Read only recognized YouTube exports. No archive paths are extracted or interpreted as code. */
 internal object TakeoutImporter {
     private const val MAX_ARCHIVE = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRY = 24 * 1024 * 1024
-    private const val MAX_TOTAL = 64L * 1024 * 1024
-    private const val MAX_ROWS = 20_000
     private val videoId = Regex("[A-Za-z0-9_-]{11}")
     private val channelId = Regex("UC[A-Za-z0-9_-]{22}")
     private val hosts = setOf("www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com")
     private val cell = Regex("""<div\b[^>]*\bclass\s*=\s*["'][^"']*\bcontent-cell\b[^"']*["'][^>]*>""", RegexOption.IGNORE_CASE)
     private val endCell = Regex("</div\\s*>", RegexOption.IGNORE_CASE)
 
-    fun read(context: Context, uris: List<Uri>): TakeoutPreview {
-        require(uris.isNotEmpty() && uris.size <= 24)
-        val acc = Accumulator()
-        var total = 0L
+    /** Commit each recognized data file independently. One bad entry cannot undo earlier imports. */
+    suspend fun importFiles(context: Context, uris: List<Uri>, save: suspend (LibraryBackup) -> Int): TakeoutResult {
+        var imported = 0
+        var readable = 0
+        var skipped = 0
         var indexFound = false
         var recognized = 0
-        var failedFiles = 0
-        var failedArchives = 0
-        fun consume(kind: String, input: InputStream) {
+
+        suspend fun consume(kind: String, input: InputStream) {
             recognized++
             try {
-                val bytes = bounded(input)
-                total += bytes.size
-                require(total <= MAX_TOTAL)
-                val content = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+                val content = bounded(input).toString(Charsets.UTF_8).removePrefix("\uFEFF")
                 val part = Accumulator()
                 when (kind) {
                     "watch-json" -> jsonHistory(content, false, part)
@@ -61,26 +57,43 @@ internal object TakeoutImporter {
                     "music" -> playlist(content, "YouTube Music", true, part)
                     else -> playlist(content, kind.removePrefix("playlist:"), false, part)
                 }
-                require(acc.count.toLong() + part.count <= MAX_ROWS)
-                acc.merge(part)
-                acc.files++
+                val backup = part.backup()
+                skipped += part.skippedRows + (part.searches.size - 100).coerceAtLeast(0)
+                if (backup.count == 0) { skipped++; return }
+                // Each batch is small and atomic. If a batch fails, smaller sub-batches
+                // isolate individual bad rows while preserving all successfully committed data.
+                suspend fun persist(batch: LibraryBackup) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    try { imported += save(batch); readable++ }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) {
+                        val split = splitTakeoutBatch(batch)
+                        if (split.size <= 1) skipped += batch.count.coerceAtLeast(1)
+                        else for (child in split) persist(child)
+                    }
+                }
+                for (batch in takeoutBatches(backup)) persist(batch)
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { failedFiles++; acc.skippedFiles++ }
+            catch (_: Exception) { skipped++ }
         }
+
         for (uri in uris.distinct()) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             var temp: File? = null
             try {
-                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
-                } ?: uri.lastPathSegment.orEmpty()
+                val name = runCatching {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+                if (name.endsWith("archive_browser.html", true)) { indexFound = true; continue }
                 val direct = identify(name, standalone = true)
-                if (name.endsWith("archive_browser.html", true)) { indexFound = true; acc.skippedFiles++; continue }
                 if (direct != null) {
                     requireNotNull(context.contentResolver.openInputStream(uri)).use { consume(direct, it) }
                     continue
                 }
                 if (name.endsWith(".csv", true) || name.endsWith(".json", true) || name.endsWith(".html", true)) {
-                    acc.skippedFiles++; continue
+                    skipped++; continue
                 }
                 val archive = File.createTempFile("yt-takeout-", ".zip", context.cacheDir)
                 temp = archive
@@ -90,6 +103,7 @@ internal object TakeoutImporter {
                         var size = 0L
                         val budget = minOf(MAX_ARCHIVE, (context.cacheDir.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0))
                         while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
                             val n = input.read(buffer)
                             if (n < 0) break
                             size += n
@@ -99,26 +113,27 @@ internal object TakeoutImporter {
                     }
                 }
                 ZipFile(archive).use { zip ->
-                    require(zip.size() <= 20_000)
                     val entries = zip.entries()
-                    while (entries.hasMoreElements()) {
+                    var examined = 0
+                    while (entries.hasMoreElements() && examined++ < 20_000) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         val entry = entries.nextElement()
                         if (entry.isDirectory) continue
-                        if (entry.name.substringAfterLast('/').equals("archive_browser.html", true)) indexFound = true
-                        val kind = identify(entry.name)
-                        if (kind == null) { acc.skippedFiles++; continue }
-                        if (entry.size > MAX_ENTRY || total >= MAX_TOTAL) {
-                            recognized++; failedFiles++; acc.skippedFiles++; continue
+                        if (entry.name.substringAfterLast('/').equals("archive_browser.html", true)) {
+                            indexFound = true; continue
                         }
-                        zip.getInputStream(entry).use { consume(kind, it) }
+                        val kind = identify(entry.name)
+                        if (kind == null || entry.size > MAX_ENTRY) { skipped++; continue }
+                        try { zip.getInputStream(entry).use { consume(kind, it) } }
+                        catch (cancel: CancellationException) { throw cancel }
+                        catch (_: Exception) { skipped++ }
                     }
                 }
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { failedArchives++ }
+            catch (_: Exception) { skipped++ }
             finally { temp?.delete() }
         }
-        return acc.preview().copy(failedFiles = failedFiles, failedArchives = failedArchives,
-            indexOnly = indexFound && recognized == 0 && failedArchives == 0)
+        return TakeoutResult(imported, readable, skipped, indexFound && recognized == 0 && readable == 0 && skipped == 0)
     }
 
     internal fun identify(path: String, standalone: Boolean = false): String? {
@@ -138,7 +153,7 @@ internal object TakeoutImporter {
                 if (!file.endsWith(".csv") || (!standalone && parts.none { it.equals("playlists", true) || it == "เพลย์ลิสต์" || it == "รายการเล่น" })) return null
                 if (file in setOf("playlists.csv", "เพลย์ลิสต์.csv")) return null
                 if (standalone && !file.contains("videos") && !file.contains("วิดีโอ") && file !in setOf("watch later.csv", "ดูภายหลัง.csv", "likes.csv", "dislikes.csv")) return null
-                val name = parts.last().dropLast(4).replace(Regex("[- ](?:videos|วิดีโอ)$", RegexOption.IGNORE_CASE), "").trim()
+                val name = parts.last().dropLast(4).replace(Regex("-(?:videos|วิดีโอ)$", RegexOption.IGNORE_CASE), "").trim()
                 name.takeIf { it.isNotBlank() }?.let { "playlist:" + it.take(100) }
             }
         }
@@ -283,21 +298,21 @@ internal object TakeoutImporter {
     }
 
     private fun subscriptions(text: String, acc: Accumulator) {
-        val rows = TakeoutCsv.read(text)
+        val rows = TakeoutCsv.read(text, tolerant = true)
         for (row in rows.drop(1)) {
             val id = row.getOrNull(0)?.trim()
-            val title = row.getOrNull(2)?.let { cleaned(it, 4096) }
+            val title = row.getOrNull(2)?.let { cleaned(it, 4096) }?.takeIf { it.isNotBlank() } ?: id
             if (id == null || !channelId.matches(id) || title.isNullOrBlank()) { acc.skippedRows++; continue }
             acc.channels.putIfAbsent(id, SubscriptionRow(id, title, "https://www.youtube.com/channel/$id", null, System.currentTimeMillis()))
         }
     }
 
     private fun playlist(text: String, name: String, music: Boolean, acc: Accumulator) {
-        val rows = TakeoutCsv.read(text)
+        val rows = TakeoutCsv.read(text, tolerant = true)
         val normalized = name.lowercase(Locale.ROOT)
         val kind = when (normalized) {
-            "liked videos", "likes", "วิดีโอที่ชอบ", "วิดีโอที่กดชอบ", "วิดีโอที่ชอบแล้ว" -> SavedKind.LIKE
-            "disliked videos", "dislikes", "วิดีโอที่ไม่ชอบ", "วิดีโอที่กดไม่ชอบ" -> SavedKind.DISLIKE
+            "liked videos", "liked", "likes", "วิดีโอที่ชอบ", "วิดีโอที่กดชอบ", "วิดีโอที่ชอบแล้ว" -> SavedKind.LIKE
+            "disliked videos", "disliked", "dislikes", "วิดีโอที่ไม่ชอบ", "วิดีโอที่กดไม่ชอบ" -> SavedKind.DISLIKE
             "watch later", "ดูภายหลัง" -> SavedKind.WATCH_LATER
             else -> null
         }
@@ -306,7 +321,7 @@ internal object TakeoutImporter {
         // every CSV cell containing an eleven-character value as a video.
         if (header.isEmpty()) return
         for (row in rows.drop(1)) {
-            val id = row.getOrNull(0)?.trim()
+            val id = row.getOrNull(0)?.trim()?.let { raw -> raw.takeIf(videoId::matches) ?: videoFromUrl(raw) }
             if (id == null || !videoId.matches(id)) { acc.skippedRows++; continue }
             val at = if (music) 0L else row.getOrNull(1)?.let(::parseTime) ?: 0L
             val video = if (music) stored(id, row.getOrNull(1).orEmpty(), row.getOrNull(3).orEmpty()) else stored(id)
@@ -352,7 +367,7 @@ internal object TakeoutImporter {
             if (searches[value]?.searchedAt?.let { it >= at } != true) searches[value] = SearchRow(value, at)
         }
 
-        fun preview(): TakeoutPreview {
+        fun backup(): LibraryBackup {
             fun enrich(video: StoredVideo): StoredVideo =
                 history[video.id]?.video?.takeIf { video.title == video.id } ?: video
             val groups = playlists.map { (name, items) ->
@@ -363,16 +378,15 @@ internal object TakeoutImporter {
                 PlaylistBundle(PlaylistRow(id, name, created, updated),
                     items.values.mapIndexed { index, (video, at) -> PlaylistVideoRow(id, enrich(video), index, at) })
             }
-            return TakeoutPreview(LibraryBackup(history.values.toList(), saved.values.map { it.copy(video = enrich(it.video)) },
-                channels.values.toList(), searches.values.sortedByDescending { it.searchedAt }.take(100), groups),
-                files, skippedFiles, skippedRows + (searches.size - 100).coerceAtLeast(0))
+            return LibraryBackup(history.values.toList(), saved.values.map { it.copy(video = enrich(it.video)) },
+                channels.values.toList(), searches.values.sortedByDescending { it.searchedAt }.take(100), groups)
         }
     }
 }
 
 /** RFC-4180 style quoting, including quoted commas, escaped quotes and multiline values. */
 internal object TakeoutCsv {
-    fun read(text: String): List<List<String>> {
+    fun read(text: String, tolerant: Boolean = false): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val row = mutableListOf<String>()
         val field = StringBuilder()
@@ -399,7 +413,10 @@ internal object TakeoutCsv {
             }
             require(field.length <= 65_536)
         }
-        require(!quoted)
+        if (quoted) {
+            if (tolerant) return rows
+            require(!quoted)
+        }
         if (field.isNotEmpty() || row.isNotEmpty()) finishRow()
         return rows
     }
