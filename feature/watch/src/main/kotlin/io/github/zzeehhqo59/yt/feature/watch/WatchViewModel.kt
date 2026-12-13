@@ -317,7 +317,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 when (kind) {
                     FailureKind.NETWORK -> fail(WatchFailure.NETWORK, ErrorCode.NETWORK, operation)
                     FailureKind.RATE_LIMITED -> fail(WatchFailure.LIMITED, ErrorCode.RATE_LIMITED, operation)
-                    else -> fail(WatchFailure.EXTRACTOR, ErrorCode.EXTRACTION, operation)
+                    else -> fail(WatchFailure.EXTRACTOR, ErrorCode.EXTRACTION, operation, accessRestriction(failure))
                 }
             }
         }
@@ -334,11 +334,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
     }
 
-    private fun fail(kind: WatchFailure, code: ErrorCode, operation: Operation) {
+    private fun fail(kind: WatchFailure, code: ErrorCode, operation: Operation, restriction: AccessRestriction? = null) {
         if (shortMode) shortVisit.invalidate()
         val event = diagnostics.report(code, operation)
         controller.pause()
-        mutable.update { it.copy(phase = WatchPhase.FAILED, playing = false, error = WatchError(kind, code.id, event.traceId)) }
+        mutable.update { it.copy(phase = WatchPhase.FAILED, playing = false, error = WatchError(kind, code.id, event.traceId, restriction)) }
     }
 
     override fun onCleared() {
