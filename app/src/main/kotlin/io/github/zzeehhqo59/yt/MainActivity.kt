@@ -33,11 +33,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val library = AppGraph.library(applicationContext)
+        val recommendations = AppGraph.recommendations(applicationContext)
         watch = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == WatchViewModel::class.java)
-                return WatchViewModel(applicationContext, AppGraph.extractor, AppGraph.diagnostics, library) as T
+                return WatchViewModel(applicationContext, AppGraph.extractor, AppGraph.diagnostics, library, recommendations) as T
             }
         })[WatchViewModel::class.java]
         setContent {
@@ -49,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics, library::recordSearch)
             }
             val home = viewModel<HomeViewModel> { HomeViewModel(AppGraph.extractor, vm.diagnostics,
-                AppGraph.cache(applicationContext).home) }
+                AppGraph.cache(applicationContext).home, library, recommendations) }
             val channel = viewModel<ChannelViewModel> { ChannelViewModel(AppGraph.extractor, vm.diagnostics) }
             val subscriptions = viewModel<SubscriptionFeedViewModel> {
                 SubscriptionFeedViewModel(AppGraph.extractor, AppGraph.cache(applicationContext).subscriptions, vm.diagnostics)
@@ -69,7 +70,7 @@ class MainActivity : ComponentActivity() {
             }
             YtTheme(dark) {
                 AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
-                    library, watch, playback, ::applyPlaybackWindow)
+                    library, watch, playback, ::applyPlaybackWindow, recommendations)
             }
         }
     }

@@ -41,6 +41,7 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
     val satisfaction = mutableMapOf<String, Double>()
     val watch = mutableMapOf<String, Double>()
     val watched = linkedSetOf<String>()
+    val watchCounts = mutableMapOf<String, Int>()
     val seeds = linkedMapOf<String, Double>()
     fun recent(at: Long) = at > settings.resetAt && at <= now
     fun add(map: MutableMap<String, Double>, key: String, weight: Double) {
@@ -62,7 +63,10 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
                 val evidence = settings.watch[v.id]?.takeIf { recent(it.at) }
                 val ratio = evidence?.let { (it.millis.toDouble() / it.duration).coerceIn(0.0, 1.0) }
                 video(v, 1.0 + 6.0 * (ratio ?: 0.0), row.watchedAt)
-                if (ratio != null) v.channelKeys().forEach { add(watch, it, ratio) }
+                if (ratio != null) v.channelKeys().forEach {
+                    add(watch, it, ratio)
+                    watchCounts[it] = (watchCounts[it] ?: 0) + 1
+                }
             }
         }
         library.saved.take(250).forEach { row ->
@@ -88,7 +92,7 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
     }.take(20).map { it.id } else emptyList()
     val queries = if (settings.enabled && library.loaded) library.searches.filter { recent(it.searchedAt) }
         .map { it.query.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
-    return InterestProfile(channels, terms, satisfaction, watch, watched,
+    return InterestProfile(channels, terms, satisfaction, watch.mapValues { (key, sum) -> sum / (watchCounts[key] ?: 1) }, watched,
         seeds.entries.sortedByDescending { it.value }.take(20).map { it.key }, subscriptions, queries)
 }
 

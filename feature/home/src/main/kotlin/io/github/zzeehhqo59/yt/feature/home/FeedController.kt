@@ -19,6 +19,7 @@ internal class FeedController(
     private val diagnostics: DiagnosticStore,
     private val operation: Operation,
     private val disk: HomeFeedCache? = null,
+    private val persist: (String) -> Boolean = { true },
     private val fetch: suspend (String, String?) -> VideoPage
 ) {
     private data class Cache(val state: FeedState, val timestamp: Long)
@@ -46,7 +47,7 @@ internal class FeedController(
         mutable.value = cached?.state ?: FeedState()
         if (clearing) return
         if (cached != null && fresh(cached)) return
-        load(false, restoreDisk = cached == null && disk != null)
+        load(false, restoreDisk = cached == null && disk != null && persist(value))
     }
 
     private fun fresh(cached: Cache) = System.nanoTime() - cached.timestamp <= CachePolicy.FRESH_MS * 1_000_000L
@@ -94,10 +95,10 @@ internal class FeedController(
                     next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true)
                 mutable.value = next
                 failedMore = false
-                cache[k] = Cache(next, System.nanoTime())
+                cache[k] = Cache(next, if (more) cache[k]?.timestamp ?: System.nanoTime() else System.nanoTime())
                 while (cache.size > 8) cache.remove(cache.keys.first())
                 // First-page refresh only. Never restore a process-local continuation token from disk.
-                if (!more && disk != null) {
+                if (!more && disk != null && persist(k)) {
                     try { diskLock.withLock { withContext(Dispatchers.IO) { disk.write(k, next.items) } } }
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }

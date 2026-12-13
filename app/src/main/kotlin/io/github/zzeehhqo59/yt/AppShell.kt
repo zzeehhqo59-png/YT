@@ -1,6 +1,8 @@
 package io.github.zzeehhqo59.yt
 
 import androidx.activity.compose.BackHandler
+import io.github.zzeehhqo59.yt.engine.recommendation.RecommendationStore
+import io.github.zzeehhqo59.yt.engine.recommendation.canBlockChannel
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,7 +39,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                       search: SearchViewModel, home: HomeViewModel, channel: ChannelViewModel,
                       subscriptions: SubscriptionFeedViewModel,
                       library: LocalLibrary, watch: WatchViewModel, playback: WatchState,
-                      onWindowMode: (PlaybackPresentation) -> Unit) {
+                      onWindowMode: (PlaybackPresentation) -> Unit, recommendations: RecommendationStore) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -51,6 +53,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val local by library.state.collectAsStateWithLifecycle()
     val searchState by search.state.collectAsStateWithLifecycle()
     val homeState by home.state.collectAsStateWithLifecycle()
+    val personalized by home.personalized.collectAsStateWithLifecycle()
+    val recSettings by recommendations.state.collectAsStateWithLifecycle()
     val header by channel.header.collectAsStateWithLifecycle()
     val feed by channel.feed.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
@@ -124,12 +128,19 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val saveLabel = stringResource(R.string.playlist_add)
     val laterLabel = stringResource(R.string.local_later)
     val removeLabel = stringResource(R.string.local_remove)
+    val hideLabel = stringResource(R.string.rec_hide)
+    val blockLabel = stringResource(R.string.rec_block)
+    var blockTarget by remember { mutableStateOf<VideoSummary?>(null) }
     CompositionLocalProvider(LocalVideoCardActions provides { video ->
         val saved = local.contains(video.id, SavedKind.WATCH_LATER)
-        listOf(VideoCardAction(saveLabel, local.loaded) { pickerVideo = video },
+        val basic = listOf(VideoCardAction(saveLabel, local.loaded) { pickerVideo = video },
             VideoCardAction(if (saved) "$removeLabel · $laterLabel" else laterLabel, local.loaded) {
                 library.setSaved(video, SavedKind.WATCH_LATER, !saved)
             })
+        if (destination == Destination.HOME && !searchOpen && channelUrl == null && recSettings != null)
+            basic + listOf(VideoCardAction(hideLabel) { recommendations.hide(video) },
+                VideoCardAction(blockLabel, canBlockChannel(video)) { blockTarget = video })
+        else basic
     }) {
     Scaffold(
         topBar = {
@@ -191,7 +202,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     ::openVideo, ::openChannel, local.searches.map { it.query }, library::removeSearch, library::clearSearches)
             } else when (destination) {
                 Destination.HOME -> holder.SaveableStateProvider("home") {
-                    HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel)
+                    HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized)
                 }
                 Destination.SHORTS -> ShortsScreen()
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
@@ -210,6 +221,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     settingsOpen -> holder.SaveableStateProvider("settings") {
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
                             { diagnosticsOpen = true }, { settingsOpen = false }) {
+                            RecommendationControls(recommendations)
                             BackupControls(local.loaded)
                             FeedCacheControls(home, subscriptions)
                         }
@@ -222,6 +234,10 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         }
     }
     pickerVideo?.let { video -> PlaylistPicker(video, local, library) { pickerVideo = null } }
+    blockTarget?.let { video -> AlertDialog(onDismissRequest = { blockTarget = null },
+        title = { Text(blockLabel) }, text = { Text(stringResource(R.string.rec_block_confirm, video.channelName)) },
+        confirmButton = { TextButton(onClick = { recommendations.block(video); blockTarget = null }) { Text(blockLabel) } },
+        dismissButton = { TextButton(onClick = { blockTarget = null }) { Text(stringResource(R.string.local_cancel)) } }) }
     }
 }
 

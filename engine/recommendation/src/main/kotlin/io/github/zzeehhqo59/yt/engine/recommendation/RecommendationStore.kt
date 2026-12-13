@@ -33,7 +33,7 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                 if (error !is IOException) false else {
                     failure.value = true
                     mutable.value = RecommendationSettings(enabled = false)
-                    diagnostics.report(ErrorCode.SETTINGS_READ, Operation.READ_THEME)
+                    diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_READ)
                     delay(2_000)
                     true
                 }
@@ -48,14 +48,17 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) {
                     failure.value = true
-                    diagnostics.report(ErrorCode.SETTINGS_WRITE, Operation.WRITE_THEME)
+                    diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_WRITE)
                 }
             }
         }
     }
 
     private fun submit(action: suspend () -> Unit) {
-        if (requests.trySend(action).isFailure) failure.value = true
+        if (requests.trySend(action).isFailure) {
+            failure.value = true
+            diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_WRITE)
+        }
     }
     fun setEnabled(value: Boolean) = submit {
         data.edit { p ->

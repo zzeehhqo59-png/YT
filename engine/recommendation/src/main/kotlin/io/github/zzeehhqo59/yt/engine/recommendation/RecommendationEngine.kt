@@ -16,9 +16,16 @@ class RecommendationEngine(private val extractor: VideoExtractor,
                      settings: RecommendationSettings): VideoPage {
         val now = clock()
         val profile = withContext(Dispatchers.Default) { buildProfile(library, settings, now) }
-        if (continuation != null || !settings.enabled || !profile.hasSignals) {
+        if (!settings.enabled || !profile.hasSignals) {
             val page = extractor.search(query, continuation)
             return VideoPage(page.items.filter(settings::allows), page.continuation)
+        }
+        if (continuation != null) {
+            val page = extractor.search(query, continuation)
+            return withContext(Dispatchers.Default) {
+                VideoPage(HomeRanker.rank(page.items.map { Candidate(it, CandidateSource.DISCOVERY) }, profile, settings, now),
+                    page.continuation)
+            }
         }
         // The stable discovery continuation always belongs to the fixed discovery query.
         val base = extractor.search(query)
@@ -38,7 +45,7 @@ class RecommendationEngine(private val extractor: VideoExtractor,
                     FailureKind.NETWORK -> ErrorCode.NETWORK
                     FailureKind.RATE_LIMITED -> ErrorCode.RATE_LIMITED
                     else -> ErrorCode.EXTRACTION
-                }, Operation.HOME_FEED)
+                }, Operation.RECOMMENDATION_FEED)
                 kind != FailureKind.NETWORK && kind != FailureKind.RATE_LIMITED
             }
         }

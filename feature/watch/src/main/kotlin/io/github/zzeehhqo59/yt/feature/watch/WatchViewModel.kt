@@ -1,6 +1,7 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
 import android.content.Context
+import io.github.zzeehhqo59.yt.engine.recommendation.RecommendationStore
 import io.github.zzeehhqo59.yt.core.database.LocalLibrary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
@@ -31,10 +32,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
-                     private val diagnostics: DiagnosticStore, private val library: LocalLibrary) : ViewModel() {
+                     private val diagnostics: DiagnosticStore, private val library: LocalLibrary,
+                     recommendations: RecommendationStore) : ViewModel() {
     private val controller = PlaybackController(context)
     val player: Player get() = controller.player
-    private val history = PlaybackHistoryTracker(library, player)
+    private val history = PlaybackHistoryTracker(library, player, recommendations)
     private val mutable = MutableStateFlow(WatchState())
     val state = mutable.asStateFlow()
     private var videoId: String? = null
@@ -67,8 +69,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mutable.update { it.copy(playing = isPlaying) }
-            if (isPlaying) history.playing()
+            history.playingChanged(isPlaying, mutable.value.video)
             if (mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
+        }
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            history.discontinuity()
         }
         override fun onPlayerError(error: PlaybackException) {
             if (released || videoId == null || mutable.value.phase == WatchPhase.RESOLVING) return
