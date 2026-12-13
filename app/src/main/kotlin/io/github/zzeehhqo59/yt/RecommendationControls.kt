@@ -23,7 +23,7 @@ internal fun RecommendationControls(store: RecommendationStore) {
         Text(stringResource(R.string.rec_enabled), Modifier.weight(1f))
         Switch(checked = settings?.enabled == true, enabled = settings != null, onCheckedChange = store::setEnabled)
     }
-    Text(stringResource(R.string.rec_privacy), style = MaterialTheme.typography.bodySmall,
+    Text(if (thai) "ข้อมูลเรียนรู้อยู่ในเครื่องและแยกจากประวัติ ปิดเพื่อหยุดเรียนรู้และใช้คำแนะนำทั่วไป โดยไม่ล้างข้อมูลที่เรียนรู้ไว้" else "Learning stays on this device, separately from history. Turn it off to stop learning and use general recommendations without erasing existing learned data.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedButton(onClick = { reset = true }, enabled = settings != null, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.rec_reset))
