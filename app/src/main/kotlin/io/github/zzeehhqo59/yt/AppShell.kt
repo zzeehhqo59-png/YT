@@ -199,6 +199,10 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     fun playAll(videos: List<VideoSummary>) {
         val items = visible(videos)
         if (items.isEmpty()) return
+        if (items.distinctBy { it.id }.size > 500) {
+            offlineMessage = if (thai) "คิวรองรับสูงสุด 500 คลิป" else "Queue supports up to 500 videos"
+            return
+        }
         watch.playAll(items)
         presentation = PlaybackPresentation.WATCH.name
     }
