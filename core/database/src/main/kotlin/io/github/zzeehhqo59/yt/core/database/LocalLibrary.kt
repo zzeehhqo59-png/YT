@@ -72,6 +72,7 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
 
     suspend fun exportLibrary(): LibraryBackup = queued { backups.snapshot() }
     suspend fun importLibrary(backup: LibraryBackup) = queued { backups.merge(backup) }
+    suspend fun importTakeout(backup: LibraryBackup) = queued { backups.mergeTakeout(backup) }
 
     fun retry() { errors.value = null; reloads.update { it + 1 } }
 
