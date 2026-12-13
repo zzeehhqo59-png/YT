@@ -13,7 +13,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 
 @Composable
 internal fun ShortActions(video: VideoSummary, local: LibrarySnapshot, library: LocalLibrary,
-                          save: () -> Unit) {
+                          save: () -> Unit, download: () -> Unit = {}) {
     val liked = local.contains(video.id, SavedKind.LIKE)
     val disliked = local.contains(video.id, SavedKind.DISLIKE)
     val later = local.contains(video.id, SavedKind.WATCH_LATER)
@@ -33,6 +33,8 @@ internal fun ShortActions(video: VideoSummary, local: LibrarySnapshot, library: 
                     menu = false
                     library.setSaved(video, SavedKind.WATCH_LATER, !later)
                 })
+            DropdownMenuItem(text = { Text(stringResource(R.string.offline_download)) }, enabled = !video.membersOnly,
+                onClick = { menu = false; download() })
             DropdownMenuItem(text = { Text(stringResource(R.string.playlist_add)) }, onClick = {
                 menu = false
                 save()
