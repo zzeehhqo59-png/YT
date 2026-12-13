@@ -24,6 +24,7 @@ import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedViewModel
 import io.github.zzeehhqo59.yt.feature.search.SearchRepository
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
+import io.github.zzeehhqo59.yt.feature.shorts.ShortsFeedViewModel
 
 class MainActivity : ComponentActivity() {
     private lateinit var watch: WatchViewModel
@@ -56,7 +57,10 @@ class MainActivity : ComponentActivity() {
             val subscriptions = viewModel<SubscriptionFeedViewModel> {
                 SubscriptionFeedViewModel(AppGraph.extractor, AppGraph.cache(applicationContext).subscriptions, vm.diagnostics)
             }
-            SideEffect { trimCaches = { home.trimMemory(); channel.trimMemory(); search.trimMemory(); subscriptions.trimMemory() } }
+            val shorts = viewModel<ShortsFeedViewModel> {
+                ShortsFeedViewModel(AppGraph.extractor, AppGraph.extractor, library, recommendations, vm.diagnostics)
+            }
+            SideEffect { trimCaches = { home.trimMemory(); channel.trimMemory(); search.trimMemory(); subscriptions.trimMemory(); shorts.trimMemory(); watch.clearPrefetch() } }
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
             val playback by watch.state.collectAsStateWithLifecycle()
@@ -72,7 +76,7 @@ class MainActivity : ComponentActivity() {
             SideEffect { applyBarContrast(dark) }
             YtTheme(dark) {
                 AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
-                    library, watch, playback, { mode -> applyPlaybackWindow(mode); applyBarContrast(dark) }, recommendations)
+                    library, watch, playback, { mode -> applyPlaybackWindow(mode); applyBarContrast(dark) }, recommendations, shorts)
             }
         }
     }

@@ -26,6 +26,7 @@ import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
+import io.github.zzeehhqo59.yt.feature.shorts.ShortsFeedViewModel
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedScreen
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedViewModel
 import io.github.zzeehhqo59.yt.feature.watch.MiniPlayer
@@ -39,7 +40,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                       search: SearchViewModel, home: HomeViewModel, channel: ChannelViewModel,
                       subscriptions: SubscriptionFeedViewModel,
                       library: LocalLibrary, watch: WatchViewModel, playback: WatchState,
-                      onWindowMode: (PlaybackPresentation) -> Unit, recommendations: RecommendationStore) {
+                      onWindowMode: (PlaybackPresentation) -> Unit, recommendations: RecommendationStore,
+                      shorts: ShortsFeedViewModel) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -62,6 +64,19 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val holder = rememberSaveableStateHolder()
     val destination = Destination.valueOf(selected)
     val channelUrl = channelStack.lastOrNull()
+    val shortsVisible = mode == PlaybackPresentation.MINI && destination == Destination.SHORTS && channelUrl == null && !searchOpen
+    val shortsFeed by shorts.state.collectAsStateWithLifecycle()
+    val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
+    LaunchedEffect(shortsVisible, thai) {
+        if (shortsVisible) {
+            // Entering Shorts hands the existing player to the vertical feed.
+            if (!watch.isShortSession && watch.state.value.activeId != null) watch.close()
+            shorts.activate(thai)
+        } else {
+            shorts.deactivate()
+            watch.leaveShorts()
+        }
+    }
 
     fun clearChannels() {
         channelStack.forEach { holder.removeState("channel:" + it) }
@@ -146,7 +161,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     }) {
     Scaffold(
         topBar = {
-            Surface {
+            if (!shortsVisible) Surface {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_yt), contentDescription = null, tint = androidx.compose.ui.graphics.Color.Unspecified)
@@ -162,11 +177,11 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             contentDescription = stringResource(if (showBack) R.string.close_search else R.string.open_search))
                     }
                 }
-            }
+            } else Spacer(Modifier.statusBarsPadding())
         },
         bottomBar = {
             Column {
-                if (playback.activeId != null) MiniPlayer(playback, watch.player,
+                if (playback.activeId != null && !shortsVisible && !watch.isShortSession) MiniPlayer(playback, watch.player,
                     expand = { presentation = PlaybackPresentation.WATCH.name },
                     toggle = watch::togglePlayback,
                     close = { watch.close(); presentation = PlaybackPresentation.MINI.name })
@@ -206,7 +221,15 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 Destination.HOME -> holder.SaveableStateProvider("home") {
                     HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized)
                 }
-                Destination.SHORTS -> ShortsScreen()
+                Destination.SHORTS -> holder.SaveableStateProvider("shorts") {
+                    ShortsScreen(shortsFeed, playback, watch.player, watch::openShort,
+                        watch::prefetchShort, watch::togglePlayback, shorts::more, shorts::refresh,
+                        onNoClip = watch::leaveShorts) { video ->
+                        ShortActions(video, local, library,
+                            channel = { video.channelUrl?.let(::openChannel) },
+                            save = { pickerVideo = video })
+                    }
+                }
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
                     SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel)
                 }

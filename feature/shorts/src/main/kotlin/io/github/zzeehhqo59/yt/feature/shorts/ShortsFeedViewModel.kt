@@ -78,8 +78,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
             mutable.update { it.copy(loading = false, limited = true, error = ErrorCode.RATE_LIMITED.id) }
             return
         }
-        val current = mutable.value.items
-        if (current.size >= MAX_ITEMS) { mutable.update { it.copy(exhausted = true) }; return }
+        if (mutable.value.items.size >= MAX_ITEMS) { mutable.update { it.copy(exhausted = true) }; return }
         mutable.update { it.copy(loading = true, error = null, limited = false) }
         job = viewModelScope.launch {
             val candidates = linkedMapOf<String, VideoSummary>()
@@ -122,6 +121,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val channels = (subscribed + discovered.take(4)).distinct().take(if (candidates.size >= 10) 1 else 3)
                 for (id in channels) {
                     if (!proceed || candidates.size >= 24) break
+                    val previousFailure = failure
                     proceed = request {
                         val key = "channel:" + id
                         val page = source.channelShorts(id, cursors[key])
@@ -131,7 +131,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                         else cursors[key] = page.continuation
                     }
                     // A failed/nonexistent channel is not retried endlessly.
-                    if (failure != null && proceed) { seenChannels.add(id); discovered.remove(id) }
+                    if (failure !== previousFailure && proceed) { seenChannels.add(id); discovered.remove(id) }
                 }
                 val latest = recommendations.state.value ?: prefs
                 val ranked = withContext(Dispatchers.Default) {

@@ -31,9 +31,11 @@ import kotlinx.coroutines.delay
 fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
                  open: (VideoSummary, Boolean) -> Unit, prefetch: (String) -> Unit,
                  toggle: () -> Unit, more: () -> Unit, refresh: () -> Unit,
+                 onNoClip: () -> Unit,
                  actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val items = feed.items
     if (items.isEmpty()) {
+        LaunchedEffect(Unit) { onNoClip() }
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
@@ -53,8 +55,13 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
     var previousPage by remember { mutableIntStateOf(-1) }
     LaunchedEffect(index, current?.id) {
         if (current != null) open(current, previousPage >= 0 && previousPage != index)
+        else onNoClip()
         previousPage = index
-        if (index >= items.lastIndex && !feed.exhausted && !feed.limited && feed.error == null && !feed.loading) more()
+        if (current == null && !feed.exhausted && !feed.limited && feed.error == null && !feed.loading) more()
+    }
+    LaunchedEffect(current?.id, playback.phase, playback.activeId) {
+        if (current != null && playback.activeId == current.id && playback.phase == WatchPhase.READY &&
+            index >= items.lastIndex - 1 && !feed.exhausted && !feed.limited && feed.error == null && !feed.loading) more()
     }
     val next = items.getOrNull(index + 1)
     LaunchedEffect(current?.id, next?.id, playback.activeId, playback.phase, playback.playing) {
