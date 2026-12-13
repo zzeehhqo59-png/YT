@@ -30,13 +30,14 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
     val group = snapshot.groups.firstOrNull { it.group.id == groupId }
     val channels = if (group == null) snapshot.subscriptions else snapshot.subscriptions.filter { it.id in group.channelIds }
     val ids = channels.map { it.id }.sorted()
-    val feed by vm.state.collectAsStateWithLifecycle()
+    val rawFeed by vm.state.collectAsStateWithLifecycle()
+    val feed = if (rawFeed.channelIds == ids) rawFeed else SubscriptionFeedState(total = ids.size, loading = ids.isNotEmpty())
     LaunchedEffect(snapshot.loaded, ids) { if (snapshot.loaded) vm.open(ids) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.sub_feed_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = { groupsOpen = true }) { Text(stringResource(R.string.sub_groups)) }
+            TextButton(onClick = { groupsOpen = true }, enabled = snapshot.loaded) { Text(stringResource(R.string.sub_groups)) }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {

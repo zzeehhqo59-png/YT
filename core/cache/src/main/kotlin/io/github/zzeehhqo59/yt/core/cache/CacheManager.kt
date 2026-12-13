@@ -16,7 +16,7 @@ class CacheManager(context: Context) {
         budget = { current.subscriptions })
     @Synchronized fun refreshBudget(): CachePolicy.Budget {
         val storage = app.getSystemService(StorageManager::class.java)
-        val quota = runCatching { storage.getCacheQuotaBytes(storage.getUuidForPath(root)) }.getOrNull()
+        val quota = runCatching { storage?.let { it.getCacheQuotaBytes(it.getUuidForPath(root)) } }.getOrNull()
         current = CachePolicy.budget(root.usableSpace, quota)
         return current
     }

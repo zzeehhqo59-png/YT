@@ -20,7 +20,8 @@ data class SubscriptionFeedState(
     val total: Int = 0,
     val failed: Int = 0,
     val cached: Boolean = false,
-    val hasMore: Boolean = false
+    val hasMore: Boolean = false,
+    val channelIds: List<String> = emptyList()
 )
 
 internal fun chronological(items: List<VideoSummary>): List<VideoSummary> =
@@ -38,11 +39,14 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     private var job: Job? = null
     private var lastLoad = 0L
     private var opened = false
+    private var clearing = false
+    private var reopen = false
     private val mutable = MutableStateFlow(SubscriptionFeedState())
     val state = mutable.asStateFlow()
 
     fun open(channelIds: List<String>) {
         val next = channelIds.distinct().sorted()
+        if (clearing) { ids = next; reopen = true; return }
         if (opened && ids == next) {
             if (job?.isActive != true && System.nanoTime() - lastLoad > CachePolicy.FRESH_MS * 1_000_000L)
                 refresh()
@@ -52,28 +56,29 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         job?.cancel()
         ids = next
         entries.clear(); visited.clear(); failures.clear()
-        mutable.value = SubscriptionFeedState(total = ids.size)
-        load(first = true, force = false)
+        mutable.value = SubscriptionFeedState(total = ids.size, channelIds = ids)
+        load(force = false)
     }
 
     fun refresh() {
+        if (clearing) return
         job?.cancel()
         visited.clear(); failures.clear()
         // Keep visible entries while new first pages arrive; never carry over old tokens.
         entries.replaceAll { _, entry -> entry.copy(token = null, cached = true) }
-        load(first = true, force = true)
+        load(force = true)
     }
 
     fun more() {
         if (job?.isActive == true) return
-        load(first = false, force = false)
+        load(force = false)
     }
 
     fun retry() {
         if (job?.isActive == true) return
         visited.removeAll(failures)
         failures.clear()
-        load(first = false, force = true)
+        load(force = true)
     }
 
     private fun publish(loading: Boolean) {
@@ -85,10 +90,11 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
             entries.values.any { it.cached && it.items.isNotEmpty() },
             ids.any { it !in visited } || entries.any { (id, entry) ->
                 id !in failures && (entry.token != null || entry.cached)
-            })
+            }, ids)
     }
 
-    private fun load(first: Boolean, force: Boolean) {
+    private fun load(force: Boolean) {
+        if (clearing) return
         if (ids.isEmpty()) { publish(false); return }
         val selected = ids
         publish(true)
@@ -129,8 +135,9 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
                         ensureActive()
                         if (ids != selected) return@launch
                         val rows = if (token == null) page.items else previous.orEmptyItems() + page.items
-                        entries[id] = Entry(chronological(rows).take(CachePolicy.MAX_ITEMS),
-                            page.continuation?.takeUnless { it == token || page.items.isEmpty() }, false)
+                        val merged = chronological(rows)
+                        entries[id] = Entry(merged.take(CachePolicy.MAX_ITEMS),
+                            page.continuation?.takeUnless { it == token || page.items.isEmpty() || merged.size >= CachePolicy.MAX_ITEMS }, false)
                         visited.add(id)
                         failures.remove(id)
                         if (token == null) try {

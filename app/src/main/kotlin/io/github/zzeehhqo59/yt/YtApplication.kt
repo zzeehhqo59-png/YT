@@ -15,7 +15,7 @@ import java.io.File
 @OptIn(ExperimentalCoilApi::class)
 class YtApplication : Application(), ImageLoaderFactory {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var loader: ImageLoader? = null
+    @Volatile private var loader: ImageLoader? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -34,6 +34,11 @@ class YtApplication : Application(), ImageLoaderFactory {
                     .directory(File(cacheDir, "image_cache")).maxSizeBytes(budget).build()
             }
             .build().also { loader = it }
+
+    suspend fun clearImages() {
+        loader?.memoryCache?.clear()
+        withContext(Dispatchers.IO) { loader?.diskCache?.clear() }
+    }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

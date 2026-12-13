@@ -20,7 +20,7 @@ internal fun GroupManager(snapshot: LibrarySnapshot, library: LocalLibrary, clos
         GroupEditor(target, snapshot.subscriptions, { editing = false }) { name, ids ->
             library.saveGroup(target?.group?.id, name, ids); editing = false
         }
-    } else AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.sub_groups)) },
+    } else if (deleting == null) AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.sub_groups)) },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Button(onClick = { target = null; editing = true }, modifier = Modifier.fillMaxWidth()) {

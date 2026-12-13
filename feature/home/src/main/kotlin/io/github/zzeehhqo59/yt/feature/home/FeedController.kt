@@ -74,8 +74,17 @@ internal class FeedController(
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_READ, Operation.FEED_CACHE); null }
                     ensureActive()
-                    if (saved != null && key == k) mutable.value = FeedState(items = saved.items,
-                        loaded = true, loading = true, fromDisk = true)
+                    if (saved != null && key == k) {
+                        val age = System.currentTimeMillis() - saved.savedAt
+                        val fresh = CachePolicy.fresh(saved.savedAt, System.currentTimeMillis())
+                        val restored = FeedState(items = saved.items, loaded = true, loading = !fresh, fromDisk = true)
+                        mutable.value = restored
+                        if (fresh) {
+                            cache[k] = Cache(restored, System.nanoTime() - age.coerceAtLeast(0) * 1_000_000L)
+                            while (cache.size > 8) cache.remove(cache.keys.first())
+                            return@launch
+                        }
+                    }
                 }
                 val page = fetch(k, token)
                 ensureActive()

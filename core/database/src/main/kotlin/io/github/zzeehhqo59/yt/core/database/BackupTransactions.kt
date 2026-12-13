@@ -6,7 +6,7 @@ internal class BackupTransactions(private val database: YtDatabase) {
     private val dao = database.library()
 
     suspend fun snapshot(): LibraryBackup = database.withTransaction {
-        LibraryBackup(dao.allHistory(), dao.allSaved(), dao.allSubscriptions(), dao.allSearches(), database.playlists().all().map { it.copy(videos = it.orderedVideos) }, database.groups().all())
+        LibraryBackup(dao.allHistory(), dao.allSaved(), dao.allSubscriptions(), dao.allSearches(), database.playlists().all().map { it.copy(videos = it.orderedVideos) }, database.groups().all().map { it.copy(members = it.members.sortedBy { member -> member.channelId }) })
     }
 
     /** Newer timestamp wins; equal timestamps preserve the existing local record.

@@ -30,7 +30,7 @@ class PlaylistMigrationTest {
             old.execSQL("INSERT INTO search_history(query,searchedAt) VALUES ('music',1)")
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, YtDatabase::class.java, name).addMigrations(MIGRATION_1_2).build()
+        val db = Room.databaseBuilder(context, YtDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
         try {
             assertEquals(30000L, db.library().allHistory().single().positionMs)
             assertEquals("LIKE", db.library().allSaved().single().kind)

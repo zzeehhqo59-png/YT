@@ -19,8 +19,10 @@ class FeedControllerCacheTest {
     private val fresh = VideoSummary("00000000002", "Fresh", "Channel", null, 30)
 
     @Test fun diskAppearsBeforeNetworkAndSurvivesFailure() = runBlocking {
-        val disk = HomeFeedCache(folder.newFolder())
+        var now = System.currentTimeMillis() - 6 * 60_000L
+        val disk = HomeFeedCache(folder.newFolder()) { now }
         disk.write("home", listOf(old))
+        now += 6 * 60_000L
         val response = CompletableDeferred<VideoPage>()
         val feed = FeedController(this, DiagnosticStore(), Operation.HOME_FEED, disk) { _, token ->
             assertNull(token)
@@ -41,8 +43,10 @@ class FeedControllerCacheTest {
     }
 
     @Test fun onlineRefreshReplacesDiskPresentationAndRenewsToken() = runBlocking {
-        val disk = HomeFeedCache(folder.newFolder())
+        var now = System.currentTimeMillis() - 6 * 60_000L
+        val disk = HomeFeedCache(folder.newFolder()) { now }
         disk.write("home", listOf(old))
+        now += 6 * 60_000L
         val response = CompletableDeferred<VideoPage>()
         val feed = FeedController(this, DiagnosticStore(), Operation.HOME_FEED, disk) { _, token ->
             assertNull(token)
@@ -59,8 +63,10 @@ class FeedControllerCacheTest {
     }
 
     @Test fun clearDuringRequestDoesNotRepopulateCache() = runBlocking {
-        val disk = HomeFeedCache(folder.newFolder())
+        var now = System.currentTimeMillis() - 6 * 60_000L
+        val disk = HomeFeedCache(folder.newFolder()) { now }
         disk.write("home", listOf(old))
+        now += 6 * 60_000L
         val response = CompletableDeferred<VideoPage>()
         val entered = CompletableDeferred<Unit>()
         val feed = FeedController(this, DiagnosticStore(), Operation.HOME_FEED, disk) { _, _ ->
