@@ -2,12 +2,14 @@ package io.github.zzeehhqo59.yt.feature.watch
 
 import io.github.zzeehhqo59.yt.core.model.SourceKind
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.model.VideoDescription
 
 enum class WatchPhase { RESOLVING, PREPARING, READY, FAILED }
 enum class WatchFailure { NETWORK, LIMITED, EXTRACTOR, NO_STREAM, PLAYBACK }
 enum class AccessRestriction { MEMBERS, PAID, PRIVATE, AGE, REGION, UNAVAILABLE }
 data class WatchError(val kind: WatchFailure, val code: String, val traceId: String, val restriction: AccessRestriction? = null)
 data class QualityChoice(val id: String, val height: Int?, val kind: SourceKind)
+data class LanguageChoice(val id: String, val label: String, val automatic: Boolean = false, val original: Boolean = false)
 data class WatchState(
     val activeId: String? = null,
     val video: VideoSummary? = null,
@@ -21,7 +23,13 @@ data class WatchState(
     val error: WatchError? = null,
     val playing: Boolean = false,
     val playRequested: Boolean = false,
-    val related: List<VideoSummary> = emptyList()
+    val related: List<VideoSummary> = emptyList(),
+    val audioChoices: List<LanguageChoice> = emptyList(),
+    val captionChoices: List<LanguageChoice> = emptyList(),
+    val selectedAudioId: String? = null,
+    val selectedCaptionId: String? = null,
+    val languageSaveFailed: Boolean = false,
+    val description: VideoDescription? = null
 )
 
 /** Only explicit provider exceptions establish an access restriction; never infer from a title. */
