@@ -28,4 +28,10 @@
     <string name="watch_auto_fixed">Auto uses the available fixed stream when adaptive streaming is unavailable.</string>
     <string name="watch_quality_remember">Your choice applies to new videos until changed.</string>
     <string name="watch_quality_save_failed">Could not save quality to storage. Try choosing it again.</string>
+    <string name="watch_members_only">This video is for channel members only.</string>
+    <string name="watch_paid_content">This video requires paid access.</string>
+    <string name="watch_private">This video is private.</string>
+    <string name="watch_age_restricted">This video is age-restricted.</string>
+    <string name="watch_region_restricted">This video is unavailable in your region.</string>
+    <string name="watch_unavailable">This video is unavailable.</string>
 </resources>
