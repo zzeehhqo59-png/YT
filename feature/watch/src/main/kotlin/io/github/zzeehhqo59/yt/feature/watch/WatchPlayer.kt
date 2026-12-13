@@ -147,6 +147,13 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             Text(stringResource(if (skipDelta > 0) R.string.watch_skip_forward else R.string.watch_skip_backward,
                 kotlin.math.abs(skipDelta)), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White)
         }
+        if (state.audioOnlyUnavailable && state.phase == WatchPhase.READY) {
+            Surface(Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 16.dp, end = 16.dp),
+                shape = MaterialTheme.shapes.medium, color = Color.Black.copy(alpha = .8f)) {
+                Text(stringResource(R.string.watch_audio_unavailable), Modifier.padding(10.dp), color = Color.White,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (state.phase == WatchPhase.RESOLVING) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.dp)
