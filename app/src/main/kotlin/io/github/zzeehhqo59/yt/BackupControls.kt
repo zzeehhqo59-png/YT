@@ -12,7 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
-fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) {
+internal fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(vm::export)
@@ -20,15 +20,23 @@ fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(vm::inspect)
     }
-    HorizontalDivider()
-    Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.backup_privacy), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedButton(enabled = loaded && !state.busy, onClick = { export.launch("YT-library-" + System.currentTimeMillis() + ".json") },
         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_export)) }
-    OutlinedButton(enabled = loaded && !state.busy, onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+    OutlinedButton(enabled = loaded && !state.busy, onClick = { importLauncher.launch(arrayOf("*/*")) },
         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_import)) }
+    Text(stringResource(R.string.takeout_auto_help), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    state.takeout?.let { result ->
+        Text(when {
+            result.imported > 0 -> stringResource(R.string.takeout_auto_done, result.imported)
+            result.readable > 0 -> stringResource(R.string.takeout_auto_existing)
+            result.indexOnly -> stringResource(R.string.takeout_index_only)
+            else -> stringResource(R.string.takeout_empty)
+        }, color = if (result.imported > 0 || result.readable > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     state.preview?.let { backup ->
         AlertDialog(onDismissRequest = vm::dismiss,
             title = { Text(stringResource(R.string.backup_confirm)) },
