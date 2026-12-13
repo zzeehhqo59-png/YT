@@ -1,4 +1,16 @@
 <resources>
     <string name="home_title">Home</string>
     <string name="home_status">The discovery feed will appear after the extraction engine is connected. No sample videos are shown.</string>
+    <string name="channel_v2_about">Description</string>
+    <string name="channel_v2_details">More information</string>
+    <string name="channel_v2_more">...more</string>
+    <string name="channel_v2_search">Search</string>
+    <string name="channel_v2_menu">More options</string>
+    <string name="channel_v2_share">Share</string>
+    <string name="channel_v2_home">Home</string>
+    <string name="channel_v2_shorts">Shorts</string>
+    <string name="channel_v2_live">Live</string>
+    <string name="channel_v2_verified">Verified channel</string>
+    <string name="channel_v2_back">Back</string>
+    <string name="channel_v2_featured">Recent from this channel</string>
 </resources>
