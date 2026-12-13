@@ -16,6 +16,14 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -37,10 +45,24 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var manage by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
+    var collapsedPx by rememberSaveable { mutableFloatStateOf(0f) }
+    var headerHeight by remember { mutableFloatStateOf(0f) }
+    val connection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (headerHeight <= 0f || available.y == 0f) return Offset.Zero
+                val old = collapsedPx.coerceIn(0f, headerHeight)
+                val next = (old - available.y).coerceIn(0f, headerHeight)
+                collapsedPx = next
+                return Offset(0f, old - next)
+            }
+        }
+    }
     var handled by rememberSaveable { mutableIntStateOf(scrollRequest) }
     LaunchedEffect(scrollRequest) {
         if (handled != scrollRequest) {
             handled = scrollRequest
+            collapsedPx = 0f
             list.animateScrollToItem(0)
         }
     }
@@ -52,7 +74,7 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
     val feed = if (showMembers) matchingFeed else matchingFeed.copy(items = matchingFeed.items.filterNot { it.membersOnly })
     LaunchedEffect(snapshot.loaded, ids) { if (snapshot.loaded) vm.open(ids) }
     LaunchedEffect(snapshot.loaded, selected) { if (snapshot.loaded && selected == null) selectedId = null }
-    LaunchedEffect(snapshot.loaded, channels.map { it.id }) {
+    LaunchedEffect(snapshot.loaded, channels.map { it.id }, feed.generation) {
         if (snapshot.loaded) vm.repairAvatars(channels, library)
     }
     fun enrich(video: VideoSummary): VideoSummary {
@@ -80,12 +102,12 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
     val shelf = if (selected == null) shelfIds.mapNotNull { id ->
         feed.items.firstOrNull { it.id == id }?.let(::enrich)
     } else emptyList()
-    PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = vm::refresh,
-        modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)) {
-            item(key = "subscriptions-header") {
-                Column {
+    Column(Modifier.fillMaxSize().nestedScroll(connection)) {
+        Layout(content = {
+            Column(Modifier.fillMaxWidth().onSizeChanged { size ->
+                headerHeight = size.height.toFloat()
+                collapsedPx = collapsedPx.coerceIn(0f, headerHeight)
+            }) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.sub_feed_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -115,8 +137,16 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
             Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
             TextButton(onClick = library::retry) { Text(stringResource(R.string.sub_retry)) }
         }
-                }
             }
+        }, modifier = Modifier.fillMaxWidth().clipToBounds()) { measurables, constraints ->
+            val child = measurables.single().measure(constraints.copy(minHeight = 0))
+            val offset = collapsedPx.roundToInt().coerceIn(0, child.height)
+            layout(child.width, child.height - offset) { child.placeRelative(0, -offset) }
+        }
+        PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = vm::refresh,
+            modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (feed.loading || feed.cached || feed.failed > 0 || (feed.scanned < ids.size && feed.scanned > 0)) item {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         Text(stringResource(R.string.sub_progress, feed.scanned, ids.size), style = MaterialTheme.typography.labelMedium,
@@ -145,6 +175,7 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
                 }
             }
         }
+    }
     if (manage) SubscriptionManager(snapshot, library, channel) { manage = false }
 }
 
