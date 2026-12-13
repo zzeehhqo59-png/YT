@@ -1,0 +1,4 @@
+<resources>
+    <string name="offline_download">Download</string>
+    <string name="offline_downloads">Downloads</string>
+</resources>
