@@ -16,7 +16,7 @@ import io.github.zzeehhqo59.yt.core.database.SavedKind
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 
 @Composable
-internal fun WatchActions(video: VideoSummary, local: LibrarySnapshot, library: LocalLibrary) {
+internal fun WatchActions(video: VideoSummary, local: LibrarySnapshot, library: LocalLibrary, download: () -> Unit = {}) {
     var pickerOpen by rememberSaveable(video.id) { mutableStateOf(false) }
     LibraryStatus(local, library)
     val liked = local.contains(video.id, SavedKind.LIKE)
@@ -35,6 +35,7 @@ internal fun WatchActions(video: VideoSummary, local: LibrarySnapshot, library: 
             onClick = { library.setSaved(video, SavedKind.WATCH_LATER, !later) },
             label = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) },
             leadingIcon = { Icon(painterResource(R.drawable.you_later), contentDescription = null, modifier = Modifier.size(18.dp)) })
+        AssistChip(onClick = download, enabled = !video.membersOnly, label = { Text(stringResource(R.string.offline_download)) })
         AssistChip(onClick = { pickerOpen = true }, enabled = local.loaded,
             label = { Text(stringResource(R.string.watch_action_save)) })
     }
