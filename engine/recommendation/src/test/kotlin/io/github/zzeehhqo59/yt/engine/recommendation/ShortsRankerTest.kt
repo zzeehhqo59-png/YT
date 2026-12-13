@@ -30,6 +30,17 @@ class ShortsRankerTest {
         assertEquals(setOf("b","c","d"), ranked.map { it.id }.toSet())
         assertNotEquals("one", ranked.first().channelName)
     }
+    @Test fun watchedHistoryNeverReappearsAfterReopeningEvenWithoutLearning() {
+        val watched = VideoSummary("aaaaaaaaaaa", "Watched", "one", null, 60, isShort = true)
+        val fresh = watched.copy(id = "bbbbbbbbbbb", channelName = "two")
+        val row = io.github.zzeehhqo59.yt.core.database.HistoryRow(
+            io.github.zzeehhqo59.yt.core.database.StoredVideo.from(watched), 2000L, 60000L, 1000L, false)
+        val library = LibrarySnapshot(loaded = true, history = listOf(row))
+        for (enabled in listOf(true, false)) {
+            assertEquals(listOf(fresh), ShortsRanker.rank(listOf(watched, fresh), library,
+                RecommendationSettings(enabled = enabled, resetAt = 2000L), 3000L))
+        }
+    }
     @Test fun singleChannelInventoryStillReturnsVideos() {
         val a = VideoSummary("a", "A", "one", null, 60, isShort = true)
         assertEquals(listOf(a), ShortsRanker.rank(listOf(a), LibrarySnapshot(),
