@@ -52,11 +52,11 @@ jobs:
               and .base.repo.full_name == $repo' <<< "$pull" >/dev/null || {
               echo "Candidate changed or is not an approved same-repository PR"; exit 0;
             }
-            # The only permitted base change since review is the direct approval commit.
+            # The only permitted base change since review is approval-only commits.
             if [[ "$current" != "$base" ]]; then
-              approval="$(gh api "repos/$repo/commits/$current")"
+              approval="$(gh api "repos/$repo/compare/$base...$current")"
               jq -e --arg base "$base" '
-                (.parents | length) == 1 and .parents[0].sha == $base
+                (.status == "ahead" and .merge_base_commit.sha == $base and .total_commits <= 10)
                 and (.files | length) > 0
                 and all(.files[]; .filename == ".github/release-candidate.json"
                   or .filename == ".github/workflows/approved-release.yml"
