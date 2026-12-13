@@ -316,7 +316,10 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                                 if (contentSaveFailed) Text(stringResource(R.string.content_members_failed), color = MaterialTheme.colorScheme.error)
                                 RecommendationControls(recommendations)
                             }
-                            SettingsGroup(stringResource(R.string.backup_title)) { BackupControls(local.loaded) }
+                            SettingsGroup(stringResource(R.string.backup_title)) {
+                                BackupControls(local.loaded)
+                                TakeoutControls(local.loaded)
+                            }
                             SettingsGroup(stringResource(R.string.cache_title)) { FeedCacheControls(home, subscriptions) }
                         }
                     }
