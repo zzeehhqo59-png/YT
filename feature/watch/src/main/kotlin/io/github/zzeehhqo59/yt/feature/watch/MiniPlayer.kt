@@ -2,6 +2,8 @@ package io.github.zzeehhqo59.yt.feature.watch
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +25,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: () -> Unit, close: () -> Unit) {
     if (state.activeId == null) return
+    val latestExpand by rememberUpdatedState(expand)
     val expandLabel = stringResource(R.string.watch_expand)
     val controlLabel = stringResource(when {
         state.error != null -> R.string.watch_retry
@@ -45,7 +48,12 @@ fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: ()
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+            Row(Modifier.fillMaxWidth().pointerInput(Unit) {
+                var dy = 0f
+                detectVerticalDragGestures(onDragStart = { dy = 0f },
+                    onVerticalDrag = { change, amount -> change.consume(); dy += amount },
+                    onDragEnd = { if (dy <= -40.dp.toPx()) latestExpand() })
+            }.heightIn(min = 68.dp).padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(108.dp).aspectRatio(16f / 9f).background(Color.Black)) {
                     AndroidView(factory = { context ->

@@ -23,13 +23,14 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                 onClose: () -> Unit, onFullscreen: () -> Unit,
                 onQuality: (Int?) -> Unit, onSpeed: (Float) -> Unit, onRetry: () -> Unit,
                 onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
+                seekSeconds: Int = 10,
                 videoActions: @Composable (VideoSummary) -> Unit = {}) {
     var settingsOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
     val list = key(state.activeId) { rememberLazyListState() }
     val inset = if (fullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()
     Surface(Modifier.fillMaxSize(), color = if (fullscreen) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().then(inset)) {
-            WatchPlayer(state, player, fullscreen, onClose, onFullscreen, { settingsOpen = true }, onRetry,
+            WatchPlayer(state, player, fullscreen, onClose, onFullscreen, { settingsOpen = true }, onRetry, seekSeconds,
                 if (fullscreen) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             if (!fullscreen) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,

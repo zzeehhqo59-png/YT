@@ -13,6 +13,21 @@ import java.io.IOException
 class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticStore) {
     private val store = context.applicationContext.settingsStore
     private val quality = intPreferencesKey("preferred_video_height")
+    private val seekSeconds = intPreferencesKey("double_tap_seek_seconds")
+
+    suspend fun readSeekSeconds(): Int = try {
+        store.data.first()[seekSeconds]?.takeIf { it in SEEK_INTERVALS } ?: 10
+    } catch (_: IOException) {
+        diagnostics.report(ErrorCode.SETTINGS_READ, Operation.READ_PLAYBACK_SETTINGS)
+        10
+    }
+
+    suspend fun setSeekSeconds(seconds: Int) {
+        require(seconds in SEEK_INTERVALS)
+        store.edit { it[seekSeconds] = seconds }
+    }
+
+    companion object { val SEEK_INTERVALS = listOf(5, 10, 15, 20, 30, 60) }
 
     suspend fun readQuality(): Int? = try {
         store.data.first()[quality]?.takeIf { it in 1..8640 }

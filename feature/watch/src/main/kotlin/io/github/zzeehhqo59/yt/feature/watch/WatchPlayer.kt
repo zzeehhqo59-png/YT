@@ -1,8 +1,7 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -23,14 +23,28 @@ import java.util.Locale
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean, minimize: () -> Unit,
-                         full: () -> Unit, settings: () -> Unit, retry: () -> Unit, modifier: Modifier) {
+                         full: () -> Unit, settings: () -> Unit, retry: () -> Unit, seekSeconds: Int, modifier: Modifier) {
     var controls by remember(state.activeId, fullscreen) { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     var position by remember(state.activeId) { mutableLongStateOf(0) }
     var duration by remember(state.activeId) { mutableLongStateOf(0) }
     var seekable by remember(state.activeId) { mutableStateOf(false) }
     var ended by remember(state.activeId) { mutableStateOf(false) }
-    var scrub by remember(state.activeId) { mutableStateOf<Float?>(null) }
+    var scrub by remember(state.activeId) { mutableStateOf<Long?>(null) }
+    var skipDelta by remember(state.activeId) { mutableIntStateOf(0) }
+    var skipEvent by remember(state.activeId) { mutableIntStateOf(0) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val translation by animateFloatAsState(dragOffset * .35f, label = "video drag")
+    LaunchedEffect(state.activeId, skipEvent) {
+        if (skipDelta != 0) { delay(900); skipDelta = 0 }
+    }
+    fun seek(target: Long) {
+        if (player.isCurrentMediaItemSeekable && player.duration > 0 && state.phase == WatchPhase.READY) {
+            player.seekTo(target.coerceIn(0L, player.duration))
+            position = target.coerceIn(0L, player.duration)
+        }
+        interaction++
+    }
     LaunchedEffect(player, state.activeId) {
         while (true) {
             position = player.currentPosition.coerceAtLeast(0L)
@@ -43,13 +57,13 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
     LaunchedEffect(state.playRequested, state.phase, ended) {
         if (!state.playRequested || state.phase != WatchPhase.READY || ended) controls = true
     }
-    LaunchedEffect(controls, interaction, state.playing, scrub) {
-        if (controls && state.playing && scrub == null) {
+    LaunchedEffect(controls, interaction, state.playing, scrub, dragOffset) {
+        if (controls && state.playing && scrub == null && dragOffset == 0f) {
             delay(3500)
             controls = false
         }
     }
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(modifier.graphicsLayer { translationY = translation }.background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(factory = { context ->
             PlayerView(context).apply {
                 useController = false
@@ -58,10 +72,25 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             }
         }, update = { it.player = player }, onReset = null, onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize())
-        Box(Modifier.matchParentSize().clickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null,
-            onClickLabel = stringResource(R.string.watch_controls),
-            onClick = { controls = !controls; interaction++ }))
+        PlayerGestureLayer(Modifier.matchParentSize(),
+            tap = { controls = !controls; interaction++ },
+            doubleTap = { forward ->
+                if (seekable && state.phase == WatchPhase.READY) {
+                    val before = player.currentPosition
+                    val target = GestureMath.skip(before, player.duration, seekSeconds, forward)
+                    val direction = if (forward) 1 else -1
+                    val amount = ((target - before) / 1000L).toInt()
+                    if (target != before) {
+                        skipDelta = if (skipDelta * direction > 0) skipDelta + amount else amount
+                        skipEvent++
+                        seek(target)
+                    }
+                }
+            },
+            swipe = { down ->
+                if (down) { if (fullscreen) full() else minimize() }
+                else if (!fullscreen) full()
+            }, drag = { dragOffset = it })
         if (controls) {
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
                 Color.Black.copy(alpha = .65f), Color.Transparent, Color.Black.copy(alpha = .75f)))))
@@ -82,26 +111,27 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val displayed = scrub?.let { (it * duration.toDouble()).toLong() } ?: position
+                    val displayed = scrub ?: position
                     Text(if (duration > 0) formatWatchTime(displayed) + " / " + formatWatchTime(duration) else formatWatchTime(displayed),
                         color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.weight(1f))
                     PlayerIcon(if (fullscreen) R.drawable.watch_full_exit else R.drawable.watch_full_enter,
                         if (fullscreen) R.string.watch_exit_full else R.string.watch_full, full)
                 }
-                if (seekable) Slider(value = scrub ?: (position.toDouble() / duration).toFloat().coerceIn(0f, 1f),
-                    onValueChange = { scrub = it; interaction++ },
-                    onValueChangeFinished = {
-                        scrub?.let { if (player.isCurrentMediaItemSeekable && duration > 0) player.seekTo((it * duration.toDouble()).toLong()) }
-                        scrub = null; interaction++
-                    }, modifier = Modifier.fillMaxWidth().height(28.dp),
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFFF0033),
-                        inactiveTrackColor = Color.White.copy(alpha = .35f)))
+                if (seekable) RelativeTimeBar(position, duration, scrub,
+                    onPreview = { scrub = it; interaction++ },
+                    onSeek = ::seek)
             }
         } else if (seekable) {
             LinearProgressIndicator(progress = { (position.toDouble() / duration).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp),
                 color = Color(0xFFFF0033), trackColor = Color.White.copy(alpha = .25f))
+        }
+        if (skipDelta != 0) Surface(
+            modifier = Modifier.align(if (skipDelta > 0) Alignment.CenterEnd else Alignment.CenterStart).padding(12.dp),
+            color = Color.Black.copy(alpha = .65f), shape = MaterialTheme.shapes.large) {
+            Text(stringResource(if (skipDelta > 0) R.string.watch_skip_forward else R.string.watch_skip_backward,
+                kotlin.math.abs(skipDelta)), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White)
         }
         if (state.phase == WatchPhase.RESOLVING) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
