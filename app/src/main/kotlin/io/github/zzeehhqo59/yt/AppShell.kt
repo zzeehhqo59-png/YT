@@ -29,6 +29,7 @@ import io.github.zzeehhqo59.yt.designsystem.VideoCardAction
 import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
 import io.github.zzeehhqo59.yt.feature.profile.SettingsGroup
+import io.github.zzeehhqo59.yt.feature.profile.SettingsSection
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
@@ -335,16 +336,6 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
                             { diagnosticsOpen = true }, ::backSettings,
                             page = settingsPage, pageTitle = pageTitle, onPageChange = { settingsPage = it }) {
-                            SettingsGroup("playback", stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
-                                PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
-                            }
-                            SettingsGroup("captions", stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
-                                CaptionPreferenceControls(playback.captionAppearance, captionDefaults, watch::selectCaptionDefaults,
-                                    { settingsPage = "caption_style" }, playback.languageSaveFailed)
-                            }
-                            SettingsGroup("caption_style", stringResource(R.string.caption_style_detail), rootVisible = false) {
-                                CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance)
-                            }
                             SettingsGroup("recommendations", stringResource(R.string.rec_title), keywords = "members membership recommendations reset สมาชิก แนะนำ เนื้อหา รีเซ็ต") {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -366,6 +357,18 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                                 if (contentSaveFailed) Text(stringResource(R.string.content_members_failed), color = MaterialTheme.colorScheme.error)
                                 RecommendationControls(recommendations)
                             }
+                            SettingsSection(if (thai) "วิดีโอและเสียง" else "Video and audio")
+                            SettingsGroup("playback", stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
+                                PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
+                            }
+                            SettingsGroup("captions", stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
+                                CaptionPreferenceControls(playback.captionAppearance, captionDefaults, watch::selectCaptionDefaults,
+                                    { settingsPage = "caption_style" }, playback.languageSaveFailed)
+                            }
+                            SettingsGroup("caption_style", stringResource(R.string.caption_style_detail), rootVisible = false) {
+                                CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance)
+                            }
+                            SettingsSection(if (thai) "ข้อมูลและพื้นที่จัดเก็บ" else "Data and storage")
                             SettingsGroup("data", stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ") {
                                 BackupControls(local.loaded)
                             }
