@@ -1,10 +1,156 @@
 package io.github.zzeehhqo59.yt.feature.shorts
 
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import io.github.zzeehhqo59.yt.designsystem.FeatureStatus
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.feature.watch.WatchPhase
+import io.github.zzeehhqo59.yt.feature.watch.WatchState
+import kotlinx.coroutines.delay
 
+/** Only the settled clip owns the video surface. Neighboring pages are images, not players. */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun ShortsScreen() {
-    FeatureStatus(stringResource(R.string.shorts_title), stringResource(R.string.shorts_status))
+fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
+                 open: (VideoSummary, Boolean) -> Unit, prefetch: (String) -> Unit,
+                 toggle: () -> Unit, more: () -> Unit, refresh: () -> Unit,
+                 onNoClip: () -> Unit,
+                 actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
+    val items = feed.items
+    if (items.isEmpty()) {
+        LaunchedEffect(Unit) { onNoClip() }
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
+                if (feed.loading) CircularProgressIndicator(color = Color.White)
+                else {
+                    Text(stringResource(if (feed.limited) R.string.shorts_limited else R.string.shorts_empty), color = Color.White)
+                    feed.error?.let { Text(it, color = Color.LightGray, style = MaterialTheme.typography.bodySmall) }
+                    Button(onClick = more) { Text(stringResource(R.string.shorts_retry)) }
+                }
+            }
+        }
+        return
+    }
+    val pager = rememberPagerState { items.size }
+    val index = pager.settledPage
+    val current = items.getOrNull(index)
+    var previousPage by remember { mutableIntStateOf(-1) }
+    var previousId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(index, current?.id) {
+        if (current != null) open(current, previousPage >= 0 && previousPage != index &&
+            items.any { it.id == previousId })
+        previousPage = index
+        previousId = current?.id
+    }
+    LaunchedEffect(current?.id, playback.phase, playback.activeId) {
+        if (current != null && playback.activeId == current.id && playback.phase == WatchPhase.READY &&
+            index >= items.lastIndex - 1 && !feed.exhausted && !feed.limited && feed.error == null && !feed.loading) more()
+    }
+    val next = items.getOrNull(index + 1)
+    LaunchedEffect(current?.id, next?.id, playback.activeId, playback.phase, playback.playing) {
+        if (current?.id == playback.activeId && playback.phase == WatchPhase.READY && playback.playing)
+            next?.let { prefetch(it.id) }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { i -> items[i].id }) { page ->
+            val video = items[page]
+            val active = page == index && playback.activeId == video.id
+            ShortPage(video, active, playback, player, toggle, actions)
+        }
+        if (index >= items.lastIndex - 1) {
+            if (feed.loading) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(16.dp).size(24.dp),
+                color = Color.White, strokeWidth = 2.dp)
+            else if (index == items.lastIndex || feed.error != null) {
+                Column(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    horizontalAlignment = Alignment.End) {
+                    FilledTonalButton(onClick = if (feed.exhausted) refresh else more) {
+                        Text(stringResource(when {
+                            feed.exhausted -> R.string.shorts_refresh
+                            feed.error != null -> R.string.shorts_retry
+                            else -> R.string.shorts_more
+                        }))
+                    }
+                    if (feed.limited) Text(stringResource(R.string.shorts_limited),
+                        color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState, player: Player,
+                      toggle: () -> Unit, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
+    val ready = active && playback.phase == WatchPhase.READY
+    var progress by remember(video.id) { mutableFloatStateOf(0f) }
+    LaunchedEffect(active, ready) {
+        if (!ready) return@LaunchedEffect
+        while (true) {
+            progress = if (player.duration > 0) (player.currentPosition.toDouble() / player.duration).toFloat().coerceIn(0f, 1f) else 0f
+            delay(250)
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AsyncImage(model = video.thumbnailUrl, contentDescription = null,
+            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        if (active) {
+            AndroidView(factory = { context ->
+                PlayerView(context).apply {
+                    useController = false
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    this.player = player
+                }
+            }, update = { it.player = player }, onReset = null, onRelease = { it.player = null },
+                modifier = Modifier.fillMaxSize())
+            Box(Modifier.matchParentSize().clickable(onClick = toggle))
+        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(180.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f)))))
+        Text(stringResource(R.string.shorts_title), color = Color.White, style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 92.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(video.channelName, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(video.title, color = Color.White, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            actions(video)
+        }
+        if (active && playback.phase in setOf(WatchPhase.RESOLVING, WatchPhase.PREPARING))
+            CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+        if (ready && !playback.playRequested) FilledTonalButton(onClick = toggle, modifier = Modifier.align(Alignment.Center)) {
+            Text(stringResource(R.string.shorts_play))
+        }
+        if (active && playback.error != null) {
+            Surface(Modifier.align(Alignment.Center).padding(24.dp), shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.shorts_error))
+                    Text(playback.error?.code.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = toggle) { Text(stringResource(R.string.shorts_retry)) }
+                }
+            }
+        }
+        if (ready) LinearProgressIndicator(progress = { progress }, modifier = Modifier.align(Alignment.BottomCenter)
+            .fillMaxWidth().height(2.dp), color = Color(0xFFFF0033), trackColor = Color.White.copy(alpha = .25f))
+    }
 }

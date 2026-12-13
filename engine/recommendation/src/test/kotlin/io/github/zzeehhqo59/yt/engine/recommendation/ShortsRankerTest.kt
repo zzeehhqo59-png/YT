@@ -1,0 +1,23 @@
+package io.github.zzeehhqo59.yt.engine.recommendation
+
+import io.github.zzeehhqo59.yt.core.database.LibrarySnapshot
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import org.junit.Assert.*
+import org.junit.Test
+
+class ShortsRankerTest {
+    @Test fun confirmedShortsOnlyAndNoDuplicates() {
+        val a = VideoSummary("a", "A", "channel", null, 120, isShort = true)
+        val b = a.copy(id = "b", isShort = false, durationSeconds = 10)
+        val c = a.copy(id = "c")
+        assertEquals(listOf(a), ShortsRanker.rank(listOf(a,b,a,c), LibrarySnapshot(),
+            RecommendationSettings(enabled = false, hidden = setOf("c")), 1000))
+    }
+    @Test fun observedSkipReducesRankAndResetIgnoresIt() {
+        val a = VideoSummary("a", "A", "one", null, 60, isShort = true)
+        val b = a.copy(id = "b", channelName = "two")
+        val settings = RecommendationSettings(shorts = mapOf("a" to ShortEvidence(0,5,1000)))
+        assertEquals("b", ShortsRanker.rank(listOf(a,b), LibrarySnapshot(),settings,1000).first().id)
+        assertEquals("a", ShortsRanker.rank(listOf(a,b), LibrarySnapshot(),settings.copy(resetAt=1000),1000).first().id)
+    }
+}

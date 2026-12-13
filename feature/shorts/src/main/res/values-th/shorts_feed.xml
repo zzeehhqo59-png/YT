@@ -1,0 +1,9 @@
+<resources>
+    <string name="shorts_empty">ยังไม่พบคลิป Shorts ลองโหลดชุดถัดไป</string>
+    <string name="shorts_retry">ลองอีกครั้ง</string>
+    <string name="shorts_more">Shorts เพิ่มเติม</string>
+    <string name="shorts_refresh">รีเฟรช Shorts</string>
+    <string name="shorts_limited">มีคำขอมากเกินไป ลองใหม่หลังหนึ่งนาที</string>
+    <string name="shorts_play">เล่น</string>
+    <string name="shorts_error">ไม่สามารถเล่น Shorts นี้ได้</string>
+</resources>
