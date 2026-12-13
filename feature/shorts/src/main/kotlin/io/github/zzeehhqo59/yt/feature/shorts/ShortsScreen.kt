@@ -37,7 +37,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
                  open: (VideoSummary, Boolean) -> Unit, prefetch: (String) -> Unit,
                  toggle: () -> Unit, more: () -> Unit, refresh: () -> Unit,
                  onNoClip: () -> Unit,
-                 onChannel: (String) -> Unit, onSettings: () -> Unit = {}, onDescription: () -> Unit = {},
+                 onChannel: (String) -> Unit, onSettings: () -> Unit = {}, onDescription: () -> Unit = {}, onComments: () -> Unit = {},
                  actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val items = feed.items
     if (items.isEmpty()) {
@@ -79,7 +79,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { i -> items[i].id }) { page ->
             val video = items[page]
             val active = page == index && playback.activeId == video.id
-            ShortPage(video, active, playback, player, toggle, onChannel, onDescription, actions)
+            ShortPage(video, active, playback, player, toggle, onChannel, onDescription, onComments, actions)
         }
         IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
             Icon(painterResource(WatchR.drawable.watch_gear), contentDescription = stringResource(WatchR.string.watch_settings), tint = Color.White)
@@ -108,7 +108,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState, player: Player,
-                      toggle: () -> Unit, onChannel: (String) -> Unit, onDescription: () -> Unit, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
+                      toggle: () -> Unit, onChannel: (String) -> Unit, onDescription: () -> Unit, onComments: () -> Unit, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val ready = active && playback.phase == WatchPhase.READY
     var progress by remember(video.id) { mutableFloatStateOf(0f) }
     LaunchedEffect(active, ready) {
@@ -151,6 +151,9 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             actions(video)
+            if (active) IconButton(onClick = onComments) {
+                Icon(painterResource(WatchR.drawable.watch_comments), contentDescription = stringResource(WatchR.string.comments_title), tint = Color.White)
+            }
         }
         if (active && playback.phase in setOf(WatchPhase.RESOLVING, WatchPhase.PREPARING))
             CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)

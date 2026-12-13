@@ -1,0 +1,10 @@
+<resources>
+    <string name="caption_preview">Your captions will look like this</string>
+    <string name="caption_default_language">Automatic</string>
+    <string name="caption_preferences_help">Choose how captions look and which language to prefer. Only available caption tracks can be displayed.</string>
+    <string name="caption_default_enabled">Show captions by default</string>
+    <string name="caption_style_detail">Caption size and style</string>
+    <string name="caption_language_title">Language</string>
+    <string name="caption_save_failed">Could not save caption preferences.</string>
+    <string name="caption_foreground_opacity">Text opacity: %1$d%%</string>
+</resources>

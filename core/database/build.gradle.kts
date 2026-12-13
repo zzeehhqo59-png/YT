@@ -30,3 +30,8 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
 }
+
+// Both kapt variants export the same versioned Room schema. Avoid concurrent writes.
+tasks.matching { it.name == "kaptReleaseKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kaptDebugKotlin" })
+}

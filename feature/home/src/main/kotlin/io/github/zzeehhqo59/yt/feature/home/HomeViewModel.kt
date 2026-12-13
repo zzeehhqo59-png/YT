@@ -25,7 +25,6 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     private var policy: Pair<Boolean, Long>? = null
     private val discoveryQueries = mutableMapOf<String, String>()
     private var turn = (System.currentTimeMillis() / 60_000L % 8).toInt()
-    private var signalsDirty = false
     private val feed = FeedController(viewModelScope, diagnostics, Operation.HOME_FEED, disk,
         persist = { !it.startsWith(PERSONAL) },
         diskReadKey = { key -> if (key.startsWith(PERSONAL)) BrowseTopic.DISCOVER.query(key.endsWith(":th")) else key }) { key, token ->
@@ -75,24 +74,12 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
                     selected?.let { (topic, thai) -> open(topic, thai) }
                 }
         }
-        viewModelScope.launch {
-            library.state.filter { it.loaded }.map { snapshot ->
-                listOf(snapshot.history.take(20).map { it.video.id }, snapshot.saved.take(20).map { it.video.id to it.kind },
-                    snapshot.subscriptions.map { it.id }, snapshot.searches.take(10).map { it.query })
-            }.distinctUntilChanged().drop(1).collect { signalsDirty = true }
-        }
+
     }
 
     fun select(topic: BrowseTopic, thai: Boolean) {
-        val same = selected == (topic to thai)
-        val before = activeKey
         selected = topic to thai
         open(topic, thai)
-        // Update on return to Home, never reset the scrolling list on every history checkpoint.
-        if (topic == BrowseTopic.DISCOVER && signalsDirty && same && before == activeKey) {
-            signalsDirty = false
-            feed.refreshIfIdle()
-        }
     }
 
     private fun open(topic: BrowseTopic, thai: Boolean) {
@@ -111,7 +98,6 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
             snapshot.playlists.any { p -> p.videos.any { it.addedAt > cutoff } })
 
     fun refresh() {
-        signalsDirty = false
         val before = activeKey
         selected?.let { open(it.first, it.second) }
         if (before != null && before == activeKey) feed.refresh()

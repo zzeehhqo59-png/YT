@@ -16,7 +16,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 @Composable
 fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh: () -> Unit,
                more: () -> Unit, retry: () -> Unit, open: (VideoSummary) -> Unit, channel: (String) -> Unit,
-               personalized: Boolean = false) {
+               personalized: Boolean = false, scrollRequest: Int = 0) {
     var topic by rememberSaveable { mutableStateOf(BrowseTopic.DISCOVER.name) }
     val thai = LocalConfiguration.current.locales[0].language == "th"
     LaunchedEffect(topic, thai) { select(BrowseTopic.valueOf(topic), thai) }
@@ -37,6 +37,13 @@ fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh
         }
         key(topic) {
             val topicList = rememberLazyListState()
+            var handled by rememberSaveable { mutableIntStateOf(scrollRequest) }
+            LaunchedEffect(scrollRequest) {
+                if (handled != scrollRequest) {
+                    handled = scrollRequest
+                    topicList.animateScrollToItem(0)
+                }
+            }
             FeedList(state, topicList, refresh, more, retry, open, channel, Modifier.weight(1f)) {
                 item {
                     Text(stringResource(if (personalized && topic == BrowseTopic.DISCOVER.name) R.string.feed_personalized else R.string.feed_discovery), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

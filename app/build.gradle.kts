@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.zzeehhqo59.yt"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 18
-        versionName = "0.8.3"
+        versionCode = 19
+        versionName = "0.8.4"
         buildConfigField("String", "EXTRACTOR_VERSION", "\"${libs.versions.newpipe.get()}\"")
     }
     buildTypes {
@@ -59,4 +59,5 @@ dependencies {
     implementation(project(":feature:subscriptions"))
     implementation(project(":feature:profile"))
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }

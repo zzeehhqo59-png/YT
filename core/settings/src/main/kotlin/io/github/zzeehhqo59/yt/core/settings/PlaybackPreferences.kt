@@ -2,6 +2,7 @@ package io.github.zzeehhqo59.yt.core.settings
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
@@ -10,7 +11,8 @@ import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import kotlinx.coroutines.flow.first
 import java.io.IOException
 
-data class CaptionAppearance(val size: Int = 100, val color: Int = -1, val background: Int = 75)
+data class CaptionAppearance(val size: Int = 100, val color: Int = -1, val background: Int = 75, val opacity: Int = 100)
+data class CaptionDefaults(val enabled: Boolean = false, val language: String? = null)
 
  /** Store a resolution, not an extractor-specific stream ID. Absent means Auto. */
 class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticStore) {
@@ -48,6 +50,33 @@ class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticS
         }
     }
 
+    private val captionDefaultEnabled = booleanPreferencesKey("caption_default_enabled")
+    private val captionDefaultLanguage = stringPreferencesKey("caption_default_language")
+
+    suspend fun readCaptionDefaults(): CaptionDefaults = try {
+        // Migrate the old preferred language once; future per-video changes are independent.
+        val values = store.edit { p ->
+            if (p[captionDefaultEnabled] == null) {
+                val legacy = p[captionLanguage]?.takeIf { it.isNotBlank() && it.length <= 35 }
+                p[captionDefaultEnabled] = legacy != null
+                if (legacy != null) p[captionDefaultLanguage] = legacy
+            }
+        }
+        CaptionDefaults(values[captionDefaultEnabled] ?: false, values[captionDefaultLanguage])
+    } catch (_: IOException) {
+        diagnostics.report(ErrorCode.SETTINGS_READ, Operation.READ_PLAYBACK_SETTINGS)
+        CaptionDefaults()
+    }
+
+    suspend fun setCaptionDefaults(value: CaptionDefaults) {
+        require(value.language == null || value.language.matches(Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*")))
+        store.edit { p ->
+            p[captionDefaultEnabled] = value.enabled
+            if (value.language == null) p.remove(captionDefaultLanguage) else p[captionDefaultLanguage] = value.language
+        }
+    }
+
+    private val captionOpacity = intPreferencesKey("caption_opacity")
     private val captionSize = intPreferencesKey("caption_size")
     private val captionColor = intPreferencesKey("caption_color")
     private val captionBackground = intPreferencesKey("caption_background")
@@ -55,15 +84,17 @@ class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticS
         val p = store.data.first()
         CaptionAppearance(p[captionSize]?.takeIf { it in 75..175 } ?: 100,
             p[captionColor]?.takeIf { it in listOf(-1, -256, -16711681) } ?: -1,
-            p[captionBackground]?.takeIf { it in 0..100 } ?: 75)
+            p[captionBackground]?.takeIf { it in 0..100 } ?: 75,
+            p[captionOpacity]?.takeIf { it in 0..100 } ?: 100)
     } catch (_: IOException) { CaptionAppearance() }
 
     suspend fun setCaptionAppearance(value: CaptionAppearance) {
-        require(value.size in 75..175 && value.color in listOf(-1, -256, -16711681) && value.background in 0..100)
+        require(value.size in 75..175 && value.color in listOf(-1, -256, -16711681) && value.background in 0..100 && value.opacity in 0..100)
         store.edit { p ->
             p[captionSize] = value.size
             p[captionColor] = value.color
             p[captionBackground] = value.background
+            p[captionOpacity] = value.opacity
         }
     }
 

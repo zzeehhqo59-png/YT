@@ -19,6 +19,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
+    implementation("androidx.compose.material:material-icons-core")
     implementation(project(":core:settings"))
     implementation(project(":core:diagnostics"))
     implementation(project(":designsystem"))

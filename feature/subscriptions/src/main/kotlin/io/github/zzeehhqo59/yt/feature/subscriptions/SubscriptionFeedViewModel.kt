@@ -50,11 +50,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     fun open(channelIds: List<String>) {
         val next = channelIds.distinct().sorted()
         if (clearing) { ids = next; reopen = true; return }
-        if (opened && ids == next) {
-            if (job?.isActive != true && System.nanoTime() - lastLoad > CachePolicy.FRESH_MS * 1_000_000L)
-                refresh()
-            return
-        }
+        if (opened && ids == next) return
         opened = true
         job?.cancel()
         ids = next

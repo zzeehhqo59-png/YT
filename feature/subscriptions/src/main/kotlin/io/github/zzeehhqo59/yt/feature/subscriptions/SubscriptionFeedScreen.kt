@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -27,9 +28,17 @@ import io.github.zzeehhqo59.yt.designsystem.VideoCard
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm: SubscriptionFeedViewModel,
-                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, showMembers: Boolean = true) {
+                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, showMembers: Boolean = true, scrollRequest: Int = 0) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var manage by rememberSaveable { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    var handled by rememberSaveable { mutableIntStateOf(scrollRequest) }
+    LaunchedEffect(scrollRequest) {
+        if (handled != scrollRequest) {
+            handled = scrollRequest
+            list.animateScrollToItem(0)
+        }
+    }
     val channels = snapshot.subscriptions
     val selected = selectedId?.takeIf { id -> channels.any { it.id == id } }
     val ids = channels.filter { selected == null || it.id == selected }.map { it.id }.sorted()
@@ -70,7 +79,7 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
         }
         PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = vm::refresh,
             modifier = Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp),
+            LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (feed.loading || feed.cached || feed.failed > 0 || (feed.scanned < ids.size && feed.scanned > 0)) item {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {

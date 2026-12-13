@@ -1,0 +1,10 @@
+<resources>
+    <string name="caption_preview">คำบรรยายจะมีหน้าตาแบบนี้</string>
+    <string name="caption_default_language">ค่าเริ่มต้น</string>
+    <string name="caption_preferences_help">กำหนดรูปแบบและภาษาคำบรรยายที่ต้องการ แสดงได้เฉพาะภาษาที่วิดีโอมีให้</string>
+    <string name="caption_default_enabled">แสดงคำบรรยายเป็นค่าเริ่มต้น</string>
+    <string name="caption_style_detail">ขนาดและรูปแบบคำบรรยาย</string>
+    <string name="caption_language_title">ภาษา</string>
+    <string name="caption_save_failed">บันทึกค่าคำบรรยายไม่สำเร็จ</string>
+    <string name="caption_foreground_opacity">ความทึบของข้อความ: %1$d%%</string>
+</resources>

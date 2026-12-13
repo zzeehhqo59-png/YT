@@ -1,6 +1,8 @@
 package io.github.zzeehhqo59.yt.feature.search
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.focus.FocusRequester
@@ -24,6 +26,7 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.VideoCard
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Unit,
                  loadMore: () -> Unit, retry: () -> Unit, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
@@ -62,11 +65,17 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
                         }
                     }
                     items(recent, key = { "recent:" + it }) { query ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { edit(query); focus.clearFocus(); submit() }, modifier = Modifier.weight(1f)) {
-                                Text(query, modifier = Modifier.fillMaxWidth(), maxLines = 2)
+                        var menu by remember { mutableStateOf(false) }
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                            Text(query, Modifier.fillMaxWidth().combinedClickable(
+                                onClick = { edit(query); focus.clearFocus(); keyboard?.hide(); submit() },
+                                onLongClick = { menu = true },
+                                onLongClickLabel = stringResource(R.string.recent_remove)
+                            ).padding(horizontal = 12.dp, vertical = 16.dp), maxLines = 2)
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.recent_remove)) },
+                                    onClick = { menu = false; removeRecent(query) })
                             }
-                            TextButton(onClick = { removeRecent(query) }) { Text(stringResource(R.string.recent_remove)) }
                         }
                     }
                 }
