@@ -9,6 +9,8 @@ fun rankSubscriptionShelf(items: List<VideoSummary>, library: LibrarySnapshot,
                           settings: RecommendationSettings?, now: Long = System.currentTimeMillis()): List<VideoSummary> {
     val candidates = items.distinctBy { it.id }.filter { settings?.allows(it) != false }
     if (settings == null || !settings.enabled) return candidates.take(8)
+    if (library.history.none { it.watchedAt > settings.resetAt } && library.saved.none { it.savedAt > settings.resetAt } &&
+        library.playlists.none { p -> p.orderedVideos.any { it.addedAt > settings.resetAt } }) return candidates.take(8)
     val profile = buildProfile(library, settings, now)
     val completed = library.history.filter { it.completed }.mapTo(hashSetOf()) { it.video.id }
     val ranked = candidates.map { video ->
@@ -37,4 +39,18 @@ fun rankSubscriptionShelf(items: List<VideoSummary>, library: LibrarySnapshot,
         counts[key(video)] = (counts[key(video)] ?: 0) + 1
     }
     return output
+}
+
+/** Visit engaged channels first within the feed's existing bounded request budget. */
+fun prioritizeSubscribedChannels(library: LibrarySnapshot, settings: RecommendationSettings?,
+                               now: Long = System.currentTimeMillis()): List<String> {
+    val rows = library.subscriptions
+    if (settings == null || !settings.enabled) return rows.map { it.id }
+    val profile = buildProfile(library, settings, now)
+    return rows.sortedWith(compareByDescending<io.github.zzeehhqo59.yt.core.database.SubscriptionRow> { row ->
+        val video = VideoSummary("", "", row.name, null, null, channelUrl = row.url)
+        val keys = video.channelKeys()
+        (keys.mapNotNull { profile.channels[it] }.maxOrNull() ?: 0.0) +
+            (keys.mapNotNull { profile.satisfaction[it] }.maxOrNull() ?: 0.0) * .5
+    }.thenByDescending { it.subscribedAt }).map { it.id }
 }
