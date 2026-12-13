@@ -230,7 +230,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun openOffline(video: io.github.zzeehhqo59.yt.core.model.VideoSummary, option: PlaybackOption) {
-        require(option.videoUrl.startsWith("file:") && (option.audioUrl == null || option.audioUrl.startsWith("file:")))
+        require(option.videoUrl.startsWith("file:") && (option.audioUrl?.startsWith("file:") != false))
         playQueue.clear()
         prefetch.clear()
         startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(option)))
@@ -340,7 +340,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun selectQuality(height: Int?) {
-        if (height != null && height !in 1..8640) return
+        if (offlinePlan != null || (height != null && height !in 1..8640)) return
         if (!qualityLoaded || mutable.value.phase == WatchPhase.RESOLVING || options.isEmpty()) return
         preferredHeight = height
         mutable.update { it.copy(preferredHeight = height, qualitySaveFailed = false) }
@@ -511,7 +511,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     audioChoices = audioTracks.map { LanguageChoice(it.id, it.label, original = it.original) },
                     captionChoices = captions.map { LanguageChoice(it.id, it.label, automatic = it.automatic) },
                     selectedAudioId = selectedAudio?.id, selectedCaptionId = selectedCaption?.id, description = plan.description) }
-                val chosen = QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback)
+                val chosen = offlinePlan?.options?.firstOrNull() ?: QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback)
                     ?: QualitySelector.choose(playableOptions(), preferredHeight)
                 if (chosen == null) {
                     fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)
