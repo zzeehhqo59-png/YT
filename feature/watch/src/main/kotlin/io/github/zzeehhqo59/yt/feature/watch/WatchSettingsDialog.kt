@@ -17,8 +17,9 @@ import androidx.media3.common.Player
 import io.github.zzeehhqo59.yt.core.model.SourceKind
 
 @Composable
-internal fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
-                                 quality: (Int?) -> Unit, speed: (Float) -> Unit) {
+fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
+                                 quality: (Int?) -> Unit, speed: (Float) -> Unit,
+                                 audio: (String?) -> Unit = {}, caption: (String?) -> Unit = {}) {
     var page by remember { mutableStateOf(0) }
     var manifestHeights by remember { mutableStateOf(emptyList<Int>()) }
     DisposableEffect(player) {
@@ -43,13 +44,19 @@ internal fun WatchSettingsDialog(state: WatchState, player: Player, close: () ->
     val actualLabel = actual?.let { "${it}p" } ?: "—"
     val canSelect = state.choices.isNotEmpty() && state.phase != WatchPhase.RESOLVING
     AlertDialog(onDismissRequest = close,
-        title = { Text(stringResource(when (page) { 1 -> R.string.watch_quality; 2 -> R.string.watch_speed; else -> R.string.watch_settings })) },
+        title = { Text(stringResource(when (page) { 1 -> R.string.watch_quality; 2 -> R.string.watch_speed; 3 -> R.string.watch_audio_tracks; 4 -> R.string.watch_captions; else -> R.string.watch_settings })) },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 when (page) {
                     0 -> {
                         SettingsRow(stringResource(R.string.watch_quality), preferredLabel, canSelect) { page = 1 }
                         SettingsRow(stringResource(R.string.watch_speed), "${state.speed}×", true) { page = 2 }
+                        if (state.audioChoices.size > 1) SettingsRow(stringResource(R.string.watch_audio_tracks),
+                            state.audioChoices.firstOrNull { it.id == state.selectedAudioId }?.label ?: stringResource(R.string.watch_audio_default),
+                            state.phase == WatchPhase.READY) { page = 3 }
+                        if (state.captionChoices.isNotEmpty()) SettingsRow(stringResource(R.string.watch_captions),
+                            state.captionChoices.firstOrNull { it.id == state.selectedCaptionId }?.label ?: stringResource(R.string.watch_cc_off),
+                            state.phase == WatchPhase.READY) { page = 4 }
                         Text(stringResource(R.string.watch_current_quality, actualLabel),
                             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -72,7 +79,22 @@ internal fun WatchSettingsDialog(state: WatchState, player: Player, close: () ->
                     2 -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { value ->
                         QualityRadio("${value}×", state.speed == value) { speed(value); close() }
                     }
+                    3 -> {
+                        QualityRadio(stringResource(R.string.watch_audio_default), state.selectedAudioId == null) { audio(null); close() }
+                        state.audioChoices.forEach { track ->
+                            val label = if (track.original) stringResource(R.string.watch_track_original, track.label) else track.label
+                            QualityRadio(label, state.selectedAudioId == track.id) { audio(track.id); close() }
+                        }
+                    }
+                    4 -> {
+                        QualityRadio(stringResource(R.string.watch_cc_off), state.selectedCaptionId == null) { caption(null); close() }
+                        state.captionChoices.forEach { track ->
+                            val label = if (track.automatic) stringResource(R.string.watch_track_automatic, track.label) else track.label
+                            QualityRadio(label, state.selectedCaptionId == track.id) { caption(track.id); close() }
+                        }
+                    }
                 }
+                if (state.languageSaveFailed) Text(stringResource(R.string.watch_language_save_failed), color = MaterialTheme.colorScheme.error)
                 if (state.qualitySaveFailed) Text(stringResource(R.string.watch_quality_save_failed), color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall)
             }
