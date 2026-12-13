@@ -1,6 +1,23 @@
 package io.github.zzeehhqo59.yt
 
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.res.Configuration
+import android.app.PictureInPictureParams
+import android.os.Build
+import android.os.IBinder
+import android.util.Rational
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -11,8 +28,6 @@ import androidx.compose.runtime.*
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.zzeehhqo59.yt.core.settings.ThemePreference
@@ -27,7 +42,36 @@ import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsFeedViewModel
 
 class MainActivity : ComponentActivity() {
-    private lateinit var watch: WatchViewModel
+    private var connectedWatch by mutableStateOf<WatchViewModel?>(null)
+    private var bound = false
+    private var bindFailed by mutableStateOf(false)
+    private var started = false
+    private var inPip by mutableStateOf(false)
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            connectedWatch = (binder as? YtPlaybackService.LocalBinder)?.playback
+            bindFailed = connectedWatch == null
+            connectedWatch?.setForeground(started)
+            connectedWatch?.setPip(inPip)
+        }
+        override fun onServiceDisconnected(name: ComponentName) { connectedWatch = null }
+        override fun onBindingDied(name: ComponentName) {
+            connectedWatch = null
+            if (bound) { unbindService(this); bound = false }
+            bindPlayback()
+        }
+        override fun onNullBinding(name: ComponentName) {
+            if (bound) { unbindService(this); bound = false }
+            bindFailed = true
+        }
+    }
+    private fun bindPlayback() {
+        if (bound) return
+        bindFailed = false
+        bound = bindService(Intent(this, YtPlaybackService::class.java).setAction(YtPlaybackService.LOCAL_BIND),
+            connection, Context.BIND_AUTO_CREATE)
+        bindFailed = !bound
+    }
     private var windowMode = PlaybackPresentation.MINI
     private var trimCaches: (() -> Unit)? = null
 
@@ -36,14 +80,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val library = AppGraph.library(applicationContext)
         val recommendations = AppGraph.recommendations(applicationContext)
-        watch = ViewModelProvider(this, object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                require(modelClass == WatchViewModel::class.java)
-                return WatchViewModel(applicationContext, AppGraph.extractor, AppGraph.diagnostics, library, recommendations) as T
-            }
-        })[WatchViewModel::class.java]
+        inPip = isInPictureInPictureMode
+        bindPlayback()
         setContent {
+            val watch = connectedWatch
+            if (watch == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (bindFailed) Button(onClick = ::bindPlayback) { Text("Retry / ลองใหม่") }
+                    else CircularProgressIndicator()
+                }
+                return@setContent
+            }
             val vm = viewModel<SettingsViewModel> {
                 val diagnostics = AppGraph.diagnostics
                 SettingsViewModel(ThemePreferences(applicationContext, diagnostics), diagnostics)
@@ -66,10 +113,12 @@ class MainActivity : ComponentActivity() {
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
             val playback by watch.state.collectAsStateWithLifecycle()
-            LaunchedEffect(playback.playing) {
-                if (playback.playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            val advanced by watch.advanced.collectAsStateWithLifecycle()
+            LaunchedEffect(playback.playing, playback.audioOnly, inPip) {
+                if (playback.playing && !playback.audioOnly && !inPip) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
+            SideEffect { updatePipParams(watch, advanced.autoPip) }
             val dark = when (state.theme) {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
                 ThemePreference.LIGHT -> false
@@ -94,7 +143,8 @@ class MainActivity : ComponentActivity() {
                         if (migrationFailed || local.error != null) androidx.compose.material3.Button(onClick = { library.retry(); migrationRetry++ }) { androidx.compose.material3.Text("Retry") }
                     }
                 } else AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
-                    library, watch, playback, { mode -> applyPlaybackWindow(mode); applyBarContrast(dark) }, recommendations, shorts)
+                    library, watch, playback, { mode -> applyPlaybackWindow(mode); applyBarContrast(dark) }, recommendations, shorts, inPip = inPip,
+                    pipSupported = supportsPip(), onPip = { enterPip(watch) })
             }
         }
     }
@@ -108,6 +158,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyPlaybackWindow(mode: PlaybackPresentation) {
         windowMode = mode
+        if (inPip) return
         val orientation = when (mode) {
             PlaybackPresentation.FULLSCREEN -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             PlaybackPresentation.WATCH -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -122,7 +173,50 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (::watch.isInitialized) watch.setForeground(true)
+        started = true
+        connectedWatch?.setForeground(true)
+    }
+
+    private fun supportsPip(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun canPip(watch: WatchViewModel): Boolean {
+        val state = watch.state.value
+        return supportsPip() && !watch.isShortSession && !state.audioOnly && state.activeId != null &&
+            state.playRequested && state.phase == io.github.zzeehhqo59.yt.feature.watch.WatchPhase.READY
+    }
+
+    private fun pipParams(watch: WatchViewModel, automatic: Boolean): PictureInPictureParams {
+        val size = watch.player.videoSize
+        val ratio = if (size.width > 0 && size.height > 0)
+            (size.width.toDouble() / size.height).coerceIn(1.0 / 2.39, 2.39) else 16.0 / 9
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(automatic)
+        return builder.build()
+    }
+
+    private fun updatePipParams(watch: WatchViewModel, auto: Boolean) {
+        if (!supportsPip() || inPip || Build.VERSION.SDK_INT < 31) return
+        // Auto-enter only from the expanded watch UI, never from browsing or Shorts.
+        runCatching { setPictureInPictureParams(pipParams(watch, auto && windowMode != PlaybackPresentation.MINI && canPip(watch))) }
+    }
+
+    private fun enterPip(watch: WatchViewModel) {
+        if (!canPip(watch)) return
+        runCatching { enterPictureInPictureMode(pipParams(watch, false)) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && windowMode != PlaybackPresentation.MINI) {
+            connectedWatch?.takeIf { it.advanced.value.autoPip }?.let(::enterPip)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+        connectedWatch?.setPip(inPip)
+        if (!inPip) applyPlaybackWindow(windowMode)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -134,11 +228,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         trimCaches = null
+        if (bound) { unbindService(connection); bound = false }
+        connectedWatch = null
         super.onDestroy()
     }
 
     override fun onStop() {
-        if (::watch.isInitialized) watch.setForeground(false, isChangingConfigurations)
+        started = false
+        connectedWatch?.setForeground(false, isChangingConfigurations)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onStop()
     }
