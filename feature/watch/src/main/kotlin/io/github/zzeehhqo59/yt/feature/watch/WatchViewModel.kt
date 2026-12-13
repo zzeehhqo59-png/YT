@@ -463,8 +463,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 audioTracks = plan.audioTracks.takeIf { options.any { option -> option.kind == SourceKind.MERGED } }.orEmpty()
                 captions = plan.captions
                 val selectedAudio = audioTracks.firstOrNull { refresh && it.id == manualAudioId }
-                    ?: audioTracks.firstOrNull { it.original }
-                if (manualAudioId == null) preferredAudioLanguage = selectedAudio?.language
+                    ?: audioTracks.firstOrNull { refresh && manualAudioId?.startsWith("native:") == true &&
+                        preferredAudioLanguage != null && it.language == preferredAudioLanguage }
+                    ?: audioTracks.firstOrNull { manualAudioId == null && it.original }
+                if (selectedAudio != null && manualAudioId != null) manualAudioId = selectedAudio.id
+                if (manualAudioId == null || selectedAudio != null) preferredAudioLanguage = selectedAudio?.language
                 val preferred = preferredCaptionLanguage
                 val orderedCaptions = captions.sortedBy { it.automatic }
                 val selectedCaption = if (!captionsEnabledForVideo) null else
