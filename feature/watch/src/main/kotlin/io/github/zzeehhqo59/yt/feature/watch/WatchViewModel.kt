@@ -33,10 +33,14 @@ import kotlinx.coroutines.launch
 
 class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                      private val diagnostics: DiagnosticStore, private val library: LocalLibrary,
-                     recommendations: RecommendationStore) : ViewModel() {
+                     private val recommendations: RecommendationStore) : ViewModel() {
     private val controller = PlaybackController(context)
     val player: Player get() = controller.player
     private val history = PlaybackHistoryTracker(library, player, recommendations)
+    private val prefetch = ShortPrefetch(viewModelScope, extractor, diagnostics)
+    private val shortVisit = ShortVisit { android.os.SystemClock.elapsedRealtime() }
+    private var shortMode = false
+    val isShortSession: Boolean get() = shortMode
     private val mutable = MutableStateFlow(WatchState())
     val state = mutable.asStateFlow()
     private var videoId: String? = null
@@ -76,6 +80,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mutable.update { it.copy(playing = isPlaying) }
             history.playingChanged(isPlaying, mutable.value.video)
+            if (shortMode) shortVisit.playing(isPlaying)
             if (mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -83,6 +88,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
         override fun onPlayerError(error: PlaybackException) {
             if (released || videoId == null || mutable.value.phase == WatchPhase.RESOLVING) return
+            if (shortMode) shortVisit.invalidate()
             resumePosition = controller.position
             val status = PlaybackController.httpStatus(error)
             if (!refreshed && status in setOf(403, 410) && foreground) {
@@ -134,22 +140,58 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun open(id: String) {
-        if (videoId == id) return
+        if (videoId == id && !shortMode) return
+        prefetch.clear()
+        startVideo(id, null)
+    }
+
+    fun openShort(video: io.github.zzeehhqo59.yt.core.model.VideoSummary, deliberateSwipe: Boolean) {
+        if (!video.isShort || (shortMode && videoId == video.id)) return
+        if (shortMode && deliberateSwipe) {
+            val previous = videoId
+            val chosen = shortVisit.finish()
+            if (previous != null && chosen != null)
+                recommendations.recordShortVisit(previous, chosen, System.currentTimeMillis())
+        }
+        prefetch.retain(video.id)
+        startVideo(video.id, video)
+    }
+
+    fun prefetchShort(id: String) {
+        if (shortMode && foreground && id != videoId && mutable.value.phase == WatchPhase.READY && player.isPlaying)
+            prefetch.schedule(id)
+    }
+
+    fun clearPrefetch() { prefetch.clear() }
+
+    fun leaveShorts() { if (shortMode) close() else prefetch.clear() }
+
+    private fun startVideo(id: String, short: io.github.zzeehhqo59.yt.core.model.VideoSummary?) {
         history.save(mutable.value.video)
+        // Stop old media before switching the history identity or collecting new visit evidence.
+        load?.cancel()
+        controller.stop()
         history.reset()
+        shortVisit.reset()
+        shortMode = short != null
+        player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
         options = emptyList()
-        mutable.value = WatchState(activeId = id, speed = mutable.value.speed,
+        mutable.value = WatchState(activeId = id, video = short, speed = mutable.value.speed,
             preferredHeight = preferredHeight, qualitySaveFailed = mutable.value.qualitySaveFailed)
         refreshed = false
         adaptiveFallback = false
-        resolve(0, play = true, refresh = false, restore = true)
+        resolve(0, play = true, refresh = false, restore = !shortMode)
     }
 
     /** Closing is different from minimizing: cancel resolution, checkpoint and release media items. */
     fun close() {
         history.save(mutable.value.video)
         history.reset()
+        shortMode = false
+        shortVisit.reset()
+        prefetch.clear()
+        player.repeatMode = Player.REPEAT_MODE_OFF
         videoId = null
         load?.cancel()
         load = null
@@ -176,6 +218,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun setForeground(active: Boolean, changingConfiguration: Boolean = false) {
         foreground = active
         if (!active) {
+            prefetch.clear()
             history.save(mutable.value.video)
             val resolving = mutable.value.phase == WatchPhase.RESOLVING
             pendingPlay = changingConfiguration && (if (resolving) pendingPlay else player.playWhenReady)
@@ -252,11 +295,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     mutable.update { it.copy(preferredHeight = preferredHeight) }
                 }
                 val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
-                val plan = extractor.playback(id)
+                val plan = (if (shortMode && !refresh) prefetch.take(id) else null) ?: extractor.playback(id)
                 coroutineContext.ensureActive()
                 if (videoId != id) return@launch
                 options = plan.options
-                mutable.update { it.copy(video = plan.video, related = plan.related,
+                mutable.update { it.copy(video = if (shortMode) plan.video.copy(isShort = true) else plan.video, related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) }) }
                 val chosen = QualitySelector.choose(options, preferredHeight, allowAdaptive = !adaptiveFallback)
                     ?: QualitySelector.choose(options, preferredHeight)
@@ -290,6 +333,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     private fun fail(kind: WatchFailure, code: ErrorCode, operation: Operation) {
+        if (shortMode) shortVisit.invalidate()
         val event = diagnostics.report(code, operation)
         controller.pause()
         mutable.update { it.copy(phase = WatchPhase.FAILED, playing = false, error = WatchError(kind, code.id, event.traceId)) }
@@ -298,6 +342,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     override fun onCleared() {
         history.save(mutable.value.video)
         released = true
+        prefetch.clear()
         load?.cancel()
         qualityWrites.close()
         seekWrites.close()
