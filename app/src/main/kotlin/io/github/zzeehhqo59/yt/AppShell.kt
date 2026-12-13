@@ -36,6 +36,9 @@ import io.github.zzeehhqo59.yt.feature.shorts.ShortsFeedViewModel
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedScreen
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedViewModel
 import io.github.zzeehhqo59.yt.feature.watch.MiniPlayer
+import io.github.zzeehhqo59.yt.feature.watch.CommentsSheet
+import io.github.zzeehhqo59.yt.feature.watch.CommentsViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.zzeehhqo59.yt.feature.watch.WatchScreen
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
 import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
@@ -50,6 +53,9 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                       library: LocalLibrary, watch: WatchViewModel, playback: WatchState,
                       onWindowMode: (PlaybackPresentation) -> Unit, recommendations: RecommendationStore,
                       shorts: ShortsFeedViewModel) {
+    var commentsVideo by rememberSaveable { mutableStateOf<String?>(null) }
+    val commentsVm: CommentsViewModel = viewModel(factory = remember { CommentsViewModel.factory(AppGraph.extractor, AppGraph.diagnostics) })
+    LaunchedEffect(playback.activeId) { if (commentsVideo != playback.activeId) commentsVideo = null }
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var homeScrollRequest by rememberSaveable { mutableIntStateOf(0) }
     var subScrollRequest by rememberSaveable { mutableIntStateOf(0) }
@@ -178,9 +184,12 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
             onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
             onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds,
-            onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag) { video ->
+            onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag, onComments = { commentsVideo = playback.activeId }) { video ->
             WatchActions(video, local, library)
         }
+        }
+        commentsVideo?.takeIf { it == playback.activeId && mode == PlaybackPresentation.WATCH }?.let { id ->
+            CommentsSheet(id, commentsVm) { commentsVideo = null }
         }
         return
     }
@@ -234,6 +243,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         if (it == Destination.HOME) homeScrollRequest++
                         if (it == Destination.SUBSCRIPTIONS) subScrollRequest++
                     }
+                    commentsVideo = null
                     selected = it.name
                     diagnosticsOpen = false
                     settingsOpen = false
@@ -277,9 +287,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     ShortsScreen(shortsFeed.copy(items = visible(shortsFeed.items)), playback, watch.player, watch::openShort,
                         watch::prefetchShort, watch::togglePlayback, shorts::more, shorts::refresh,
                         onNoClip = watch::leaveShorts, onChannel = ::openChannel,
-                        onSettings = { shortSettings = true }, onDescription = { shortDescription = true }) { video ->
+                        onSettings = { shortSettings = true }, onDescription = { shortDescription = true },
+                        onComments = { commentsVideo = playback.activeId }) { video ->
                         ShortActions(video, local, library,
                             save = { pickerVideo = video })
+                    }
+                    commentsVideo?.takeIf { it == playback.activeId }?.let { id ->
+                        CommentsSheet(id, commentsVm) { commentsVideo = null }
                     }
                     if (shortSettings) WatchSettingsDialog(playback, watch.player, { shortSettings = false },
                         watch::selectQuality, watch::selectSpeed, watch::selectAudio, watch::selectCaption)
