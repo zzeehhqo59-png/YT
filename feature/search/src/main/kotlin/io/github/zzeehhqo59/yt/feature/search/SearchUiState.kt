@@ -11,5 +11,6 @@ data class SearchUiState(
     val next: String? = null,
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
-    val error: SearchError? = null
+    val error: SearchError? = null,
+    val suggestions: List<String> = emptyList()
 )
