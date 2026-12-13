@@ -295,6 +295,9 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             SettingsGroup(stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
                                 PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
                             }
+                            SettingsGroup(stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
+                                CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance)
+                            }
                             SettingsGroup(stringResource(R.string.rec_title), keywords = "members membership recommendations reset สมาชิก แนะนำ เนื้อหา รีเซ็ต") {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
