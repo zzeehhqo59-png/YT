@@ -19,6 +19,9 @@ import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
 import io.github.zzeehhqo59.yt.core.diagnostics.ErrorCode
 import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import io.github.zzeehhqo59.yt.core.model.PlaybackOption
+import io.github.zzeehhqo59.yt.core.model.PlaybackAudioTrack
+import io.github.zzeehhqo59.yt.core.model.PlaybackCaption
+import io.github.zzeehhqo59.yt.core.model.SourceKind
 import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import io.github.zzeehhqo59.yt.engine.extractor_api.PlaybackExtractor
@@ -45,6 +48,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     val state = mutable.asStateFlow()
     private var videoId: String? = null
     private var options = emptyList<PlaybackOption>()
+    private var audioTracks = emptyList<PlaybackAudioTrack>()
+    private var captions = emptyList<PlaybackCaption>()
     private var load: Job? = null
     private var foreground = false
     private var pendingPlay = true
@@ -63,6 +68,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var seekEdited = false
     private val qualityWrites = Channel<Int>(Channel.CONFLATED)
     private var adaptiveFallback = false
+    private val initialLanguages = viewModelScope.async { preferences.readLanguages() }
+    private var languageLoaded = false
+    private var preferredAudioLanguage: String? = null
+    private var preferredCaptionLanguage: String? = null
+    private val languageWrites = Channel<Pair<String?, String?>>(Channel.CONFLATED)
 
     private val listener = object : Player.Listener {
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -133,6 +143,18 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             }
         }
         viewModelScope.launch {
+            for ((audio, caption) in languageWrites) {
+                try {
+                    preferences.setLanguages(audio, caption)
+                    mutable.update { it.copy(languageSaveFailed = false) }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) {
+                    diagnostics.report(ErrorCode.SETTINGS_WRITE, Operation.WRITE_PLAYBACK_SETTINGS)
+                    mutable.update { it.copy(languageSaveFailed = true) }
+                }
+            }
+        }
+        viewModelScope.launch {
             while (isActive) {
                 delay(5_000)
                 if (player.isPlaying && mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
@@ -178,6 +200,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
         options = emptyList()
+        audioTracks = emptyList()
+        captions = emptyList()
         mutable.value = WatchState(activeId = id, video = short, speed = mutable.value.speed,
             preferredHeight = preferredHeight, qualitySaveFailed = mutable.value.qualitySaveFailed)
         refreshed = false
@@ -197,6 +221,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         load?.cancel()
         load = null
         options = emptyList()
+        audioTracks = emptyList()
+        captions = emptyList()
         pendingPlay = false
         resumePosition = 0L
         refreshed = false
@@ -244,7 +270,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         mutable.update { it.copy(preferredHeight = height, qualitySaveFailed = false) }
         qualityWrites.trySend(height ?: 0)
         adaptiveFallback = false
-        val option = QualitySelector.choose(options, preferredHeight) ?: return
+        val option = QualitySelector.choose(playableOptions(), preferredHeight) ?: return
         val previous = options.firstOrNull { it.id == mutable.value.selectedId }
         // For adaptive sources the same URL may need a different track cap.
         if (previous?.id == option.id && !QualitySelector.adaptive(option) && mutable.value.error == null) return
@@ -259,13 +285,52 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         if (adaptiveFallback) return false
         val current = options.firstOrNull { it.id == mutable.value.selectedId } ?: return false
         if (!QualitySelector.adaptive(current)) return false
-        val fallback = QualitySelector.choose(options, preferredHeight, allowAdaptive = false)
+        val fallback = QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = false)
             ?: options.firstOrNull { QualitySelector.adaptive(it) && it.id != current.id }
             ?: return false
         adaptiveFallback = true
         diagnostics.report(ErrorCode.PLAYBACK, Operation.PLAY)
         prepare(fallback, position, play)
         return true
+    }
+
+    private fun playableOptions(): List<PlaybackOption> =
+        if (mutable.value.selectedAudioId != null) options.filter { it.kind == SourceKind.MERGED }.ifEmpty { options }
+        else options
+
+    private fun restartTracks(option: PlaybackOption) {
+        history.save(mutable.value.video)
+        val position = if (controller.seekable) controller.position else resumePosition
+        val play = player.playWhenReady || pendingPlay
+        refreshed = false
+        adaptiveFallback = false
+        prepare(option, position, play)
+    }
+
+    fun selectAudio(id: String?) {
+        if (!languageLoaded || mutable.value.phase != WatchPhase.READY || options.isEmpty()) return
+        val track = audioTracks.firstOrNull { it.id == id }
+        if (id != null && track == null) return
+        if (mutable.value.selectedAudioId == id) return
+        val choices = if (track == null) options else options.filter { it.kind == SourceKind.MERGED }
+        val option = QualitySelector.choose(choices, mutable.value.preferredHeight ?: mutable.value.actualHeight) ?: return
+        preferredAudioLanguage = track?.language
+        mutable.update { it.copy(selectedAudioId = id, languageSaveFailed = false) }
+        languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
+        restartTracks(option)
+    }
+
+    fun selectCaption(id: String?) {
+        if (!languageLoaded || mutable.value.phase != WatchPhase.READY || options.isEmpty()) return
+        val track = captions.firstOrNull { it.id == id }
+        if (id != null && track == null) return
+        if (mutable.value.selectedCaptionId == id) return
+        val option = options.firstOrNull { it.id == mutable.value.selectedId }
+            ?: QualitySelector.choose(playableOptions(), preferredHeight) ?: return
+        preferredCaptionLanguage = track?.language
+        mutable.update { it.copy(selectedCaptionId = id, languageSaveFailed = false) }
+        languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
+        restartTracks(option)
     }
 
     fun selectSeekSeconds(seconds: Int) {
@@ -296,15 +361,30 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     qualityLoaded = true
                     mutable.update { it.copy(preferredHeight = preferredHeight) }
                 }
+                if (!languageLoaded) {
+                    val saved = initialLanguages.await()
+                    preferredAudioLanguage = saved.first
+                    preferredCaptionLanguage = saved.second
+                    languageLoaded = true
+                }
                 val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
                 val plan = (if (shortMode && !refresh) prefetch.take(id) else null) ?: extractor.playback(id)
                 coroutineContext.ensureActive()
                 if (videoId != id) return@launch
                 options = plan.options
+                audioTracks = plan.audioTracks.takeIf { options.any { option -> option.kind == SourceKind.MERGED } && it.size > 1 }.orEmpty()
+                captions = plan.captions
+                val selectedAudio = audioTracks.firstOrNull { refresh && it.id == mutable.value.selectedAudioId }
+                    ?: audioTracks.firstOrNull { preferredAudioLanguage != null && it.language == preferredAudioLanguage }
+                val selectedCaption = captions.firstOrNull { refresh && it.id == mutable.value.selectedCaptionId }
+                    ?: captions.sortedBy { it.automatic }.firstOrNull { preferredCaptionLanguage != null && it.language == preferredCaptionLanguage }
                 mutable.update { it.copy(video = if (shortMode) plan.video.copy(isShort = true) else plan.video, related = plan.related,
-                    choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) }) }
-                val chosen = QualitySelector.choose(options, preferredHeight, allowAdaptive = !adaptiveFallback)
-                    ?: QualitySelector.choose(options, preferredHeight)
+                    choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) },
+                    audioChoices = audioTracks.map { LanguageChoice(it.id, it.label, original = it.original) },
+                    captionChoices = captions.map { LanguageChoice(it.id, it.label, automatic = it.automatic) },
+                    selectedAudioId = selectedAudio?.id, selectedCaptionId = selectedCaption?.id, description = plan.description) }
+                val chosen = QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback)
+                    ?: QualitySelector.choose(playableOptions(), preferredHeight)
                 if (chosen == null) {
                     fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)
                 } else prepare(chosen, startPosition, pendingPlay)
@@ -328,7 +408,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         resumePosition = position
         mutable.update { it.copy(phase = WatchPhase.PREPARING, selectedId = option.id, actualHeight = null, error = null, playing = false) }
         try {
-            controller.prepare(option, position, foreground && play, mutable.value.speed, preferredHeight)
+            val audio = audioTracks.firstOrNull { it.id == mutable.value.selectedAudioId }
+            val actual = if (audio != null && option.kind == SourceKind.MERGED)
+                PlaybackOption(option.id, option.height, option.kind, option.videoUrl, audio.url) else option
+            val caption = captions.firstOrNull { it.id == mutable.value.selectedCaptionId }
+            controller.prepare(actual, position, foreground && play, mutable.value.speed, preferredHeight, caption)
         } catch (failure: Exception) {
             if (!tryAdaptiveFallback(position, play)) fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
         }
@@ -348,6 +432,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         load?.cancel()
         qualityWrites.close()
         seekWrites.close()
+        languageWrites.close()
         player.removeListener(listener)
         controller.release()
         super.onCleared()
