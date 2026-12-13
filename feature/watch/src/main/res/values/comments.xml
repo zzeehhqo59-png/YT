@@ -1,0 +1,14 @@
+<resources>
+    <string name="comments_title">Comments</string>
+    <string name="comments_replies">Replies</string>
+    <string name="comments_back">Back</string>
+    <string name="comments_failed">Could not load comments.</string>
+    <string name="comments_retry">Retry</string>
+    <string name="comments_disabled">Comments are not available for this video.</string>
+    <string name="comments_empty">No comments found.</string>
+    <string name="comments_more">Load more</string>
+    <string name="comments_pinned">Pinned</string>
+    <string name="comments_unknown_author">Unknown author</string>
+    <string name="comments_likes">Likes: %1$s</string>
+    <string name="comments_reply_count">View replies (%1$d)</string>
+</resources>
