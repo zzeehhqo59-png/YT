@@ -5,6 +5,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,24 +19,34 @@ import androidx.compose.ui.unit.dp
 import io.github.zzeehhqo59.yt.core.settings.ThemePreference
 
 private val LocalSettingsQuery = compositionLocalOf { "" }
+private val LocalSettingsPage = compositionLocalOf<String?> { null }
+private val LocalSettingsNavigate = compositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
 fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
-                  onThemeChange: (ThemePreference) -> Unit, onDiagnostics: () -> Unit, onBack: () -> Unit, libraryContent: @Composable () -> Unit = {}) {
+                  onThemeChange: (ThemePreference) -> Unit, onDiagnostics: () -> Unit, onBack: () -> Unit,
+                  page: String? = null, pageTitle: String? = null, onPageChange: (String) -> Unit = {},
+                  libraryContent: @Composable () -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text(stringResource(R.string.profile_back)) }
-            Text(stringResource(R.string.profile_settings), style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.profile_back))
+            }
+            Text(pageTitle ?: stringResource(R.string.profile_settings), style = MaterialTheme.typography.titleLarge)
         }
-        OutlinedTextField(value = query, onValueChange = { query = it.take(120) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+        if (page == null) OutlinedTextField(value = query, onValueChange = { query = it.take(120) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), singleLine = true,
             label = { Text(stringResource(R.string.profile_settings_search)) },
             trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("×") } })
-        CompositionLocalProvider(LocalSettingsQuery provides query.trim()) {
-        SettingsGroup(stringResource(R.string.profile_theme),
-            keywords = stringResource(R.string.profile_settings_theme_keywords)) {
+        CompositionLocalProvider(LocalSettingsQuery provides query.trim(), LocalSettingsPage provides page,
+            LocalSettingsNavigate provides onPageChange) {
+            key(page) {
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (page == null) 0.dp else 12.dp)) {
+                    SettingsGroup("general", stringResource(R.string.profile_general),
+                        keywords = stringResource(R.string.profile_settings_theme_keywords)) {
+                        Text(stringResource(R.string.profile_theme), style = MaterialTheme.typography.titleMedium)
         Column(Modifier.selectableGroup()) {
             ThemePreference.entries.forEach { option ->
                 val label = when (option) {
@@ -53,36 +65,48 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
             }
         }
         if (saveFailed) Text(stringResource(R.string.profile_settings_error), color = MaterialTheme.colorScheme.error)
-        }
-        libraryContent()
-        SettingsGroup(stringResource(R.string.profile_diag), keywords = "diagnostics errors ระบบ ข้อผิดพลาด") {
-            OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.profile_diag))
+                    }
+                    libraryContent()
+                    SettingsGroup("diagnostics", stringResource(R.string.profile_diag), keywords = "diagnostics errors ระบบ ข้อผิดพลาด") {
+                        OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.profile_diag))
+                        }
+                    }
+                }
             }
-        }
         }
     }
 }
 
-/** A compact settings category with a stable, accessible expansion control. */
+/** A root navigation row or the selected page's actual controls; no hidden accordion state. */
 @Composable
-fun SettingsGroup(title: String, keywords: String = "", content: @Composable () -> Unit) {
+fun SettingsGroup(id: String, title: String, keywords: String = "", content: @Composable () -> Unit) {
+    val page = LocalSettingsPage.current
     val query = LocalSettingsQuery.current
-    if (query.isNotEmpty() && query.split(Regex("\\s+")).any { !("$title $keywords").contains(it, ignoreCase = true) }) return
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val visible = expanded || query.isNotEmpty()
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()) {
-        Column {
-            Row(Modifier.fillMaxWidth().clickable(enabled = query.isEmpty()) { expanded = !expanded }
-                .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text(if (visible) "⌃" else "⌄", style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (visible) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-        }
+    val navigate = LocalSettingsNavigate.current
+    if (page != null && page != id) return
+    if (page == null && query.isNotEmpty() && query.split(Regex("\\s+")).any {
+            !("$title $keywords").contains(it, ignoreCase = true)
+        }) return
+    if (page == id) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+        return
+    }
+    val icon = when (id) {
+        "general" -> Icons.Default.Settings
+        "playback" -> Icons.Default.PlayArrow
+        "captions" -> Icons.Default.List
+        "recommendations" -> Icons.Default.Favorite
+        "data" -> Icons.Default.Refresh
+        "storage" -> Icons.Default.Delete
+        else -> Icons.Default.Info
+    }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { navigate(id) }
+        .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Icon(icon, contentDescription = null)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
