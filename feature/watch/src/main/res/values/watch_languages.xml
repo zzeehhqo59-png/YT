@@ -1,0 +1,15 @@
+<resources>
+    <string name="watch_audio_tracks">Audio track</string>
+    <string name="watch_audio_default">Original / default</string>
+    <string name="watch_captions">Captions (CC)</string>
+    <string name="watch_cc_off">Off</string>
+    <string name="watch_track_original">%1$s (original)</string>
+    <string name="watch_track_automatic">%1$s (auto-generated)</string>
+    <string name="watch_language_save_failed">Could not save language preferences.</string>
+    <string name="watch_description">Description</string>
+    <string name="watch_description_more">More about this video</string>
+    <string name="watch_description_times">Jump to a time</string>
+    <string name="watch_description_links">Links</string>
+    <string name="watch_description_tags">Hashtags</string>
+    <string name="watch_link_failed">Could not open this link.</string>
+</resources>
