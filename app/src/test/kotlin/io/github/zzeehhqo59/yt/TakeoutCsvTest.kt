@@ -22,6 +22,10 @@ class TakeoutCsvTest {
         assertEquals(listOf(listOf("id","title"), listOf("abc","ok")),
             TakeoutCsv.read("id,title\nabc,ok\ndef,\"bad", tolerant = true))
     }
+    @Test fun malformedRowDoesNotBlockLaterRows() {
+        assertEquals(listOf(listOf("id","title"), listOf("abc","ok"), listOf("xyz","next")),
+            TakeoutCsv.read("id,title\nabc,ok\nbad,broken\"quote\nxyz,next", tolerant = true))
+    }
     @Test fun playlistNamesPreserveLikedVideos() {
         assertEquals("playlist:Liked Videos", TakeoutImporter.identify("Takeout/YouTube/playlists/Liked Videos.csv"))
         assertEquals("playlist:Liked Videos", TakeoutImporter.identify("Takeout/YouTube/playlists/Liked Videos-videos.csv"))
