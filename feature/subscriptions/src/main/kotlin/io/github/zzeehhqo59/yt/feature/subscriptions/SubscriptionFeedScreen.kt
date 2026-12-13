@@ -1,5 +1,8 @@
 package io.github.zzeehhqo59.yt.feature.subscriptions
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,11 +27,13 @@ import io.github.zzeehhqo59.yt.core.database.*
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
 import io.github.zzeehhqo59.yt.designsystem.VideoCard
+import io.github.zzeehhqo59.yt.engine.recommendation.RecommendationSettings
+import io.github.zzeehhqo59.yt.engine.recommendation.rankSubscriptionShelf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm: SubscriptionFeedViewModel,
-                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, showMembers: Boolean = true, scrollRequest: Int = 0) {
+                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, showMembers: Boolean = true, scrollRequest: Int = 0, recommendations: RecommendationSettings? = null) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var manage by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -47,7 +52,40 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
     val feed = if (showMembers) matchingFeed else matchingFeed.copy(items = matchingFeed.items.filterNot { it.membersOnly })
     LaunchedEffect(snapshot.loaded, ids) { if (snapshot.loaded) vm.open(ids) }
     LaunchedEffect(snapshot.loaded, selected) { if (snapshot.loaded && selected == null) selectedId = null }
-    Column(Modifier.fillMaxSize()) {
+    LaunchedEffect(snapshot.loaded, channels.map { it.id }) {
+        if (snapshot.loaded) vm.repairAvatars(channels, library)
+    }
+    fun enrich(video: VideoSummary): VideoSummary {
+        val owner = channels.firstOrNull { row ->
+            video.channelUrl?.trimEnd('/')?.let { url ->
+                url.substringAfterLast('/') == row.id || url == row.url.trimEnd('/')
+            } == true
+        }
+        return if (video.channelAvatarUrl.isNullOrBlank() && owner != null)
+            video.copy(channelAvatarUrl = owner.avatarUrl) else video
+    }
+    var shelfIds by rememberSaveable(ids.joinToString(",")) { mutableStateOf(arrayListOf<String>()) }
+    var shelfGeneration by rememberSaveable(ids.joinToString(",")) { mutableIntStateOf(-1) }
+    val policy = recommendations?.let { it.enabled to it.resetAt }
+    var shelfPolicy by remember { mutableStateOf(policy) }
+    LaunchedEffect(feed.generation, feed.loading, feed.items.map { it.id }, policy, showMembers) {
+        if (selected == null && !feed.loading && feed.items.isNotEmpty() &&
+            (shelfGeneration != feed.generation || shelfIds.isEmpty() || shelfPolicy != policy ||
+                shelfIds.none { id -> feed.items.any { it.id == id } })) {
+            shelfIds = ArrayList(rankSubscriptionShelf(feed.items, snapshot, recommendations).map { it.id })
+            shelfGeneration = feed.generation
+            shelfPolicy = policy
+        }
+    }
+    val shelf = if (selected == null) shelfIds.mapNotNull { id ->
+        feed.items.firstOrNull { it.id == id }?.let(::enrich)
+    } else emptyList()
+    PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = vm::refresh,
+        modifier = Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)) {
+            item(key = "subscriptions-header") {
+                Column {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.sub_feed_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -77,10 +115,8 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
             Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
             TextButton(onClick = library::retry) { Text(stringResource(R.string.sub_retry)) }
         }
-        PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = vm::refresh,
-            modifier = Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)) {
+                }
+            }
                 if (feed.loading || feed.cached || feed.failed > 0 || (feed.scanned < ids.size && feed.scanned > 0)) item {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         Text(stringResource(R.string.sub_progress, feed.scanned, ids.size), style = MaterialTheme.typography.labelMedium,
@@ -96,14 +132,11 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
                     if (feed.loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     else Text(stringResource(if (ids.isEmpty()) R.string.sub_empty else R.string.sub_no_videos), Modifier.padding(16.dp))
                 }
+                if (shelf.isNotEmpty()) item(key = "most-relevant-shelf") {
+                    RelevantShelf(shelf, snapshot, open, channel)
+                }
                 items(feed.items, key = { it.id }) { video ->
-                    val owner = channels.firstOrNull { row ->
-                        video.channelUrl?.trimEnd('/')?.let { url ->
-                            url.substringAfterLast('/') == row.id || url == row.url.trimEnd('/')
-                        } == true
-                    }
-                    val enriched = if (video.channelAvatarUrl.isNullOrBlank() && owner != null)
-                        video.copy(channelAvatarUrl = owner.avatarUrl) else video
+                    val enriched = enrich(video)
                     VideoCard(enriched, channel) { open(enriched) }
                 }
                 if (feed.hasMore) item {
@@ -112,6 +145,31 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
                 }
             }
         }
-    }
     if (manage) SubscriptionManager(snapshot, library, channel) { manage = false }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun RelevantShelf(items: List<VideoSummary>, snapshot: LibrarySnapshot,
+                          open: (VideoSummary) -> Unit, channel: (String) -> Unit) {
+    val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
+    val row = rememberLazyListState()
+    BoxWithConstraints(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+        val cardWidth = (maxWidth * .68f).coerceAtMost(320.dp)
+        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (thai) "เกี่ยวข้องที่สุด" else "Most relevant",
+                Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
+            LazyRow(state = row, contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                flingBehavior = rememberSnapFlingBehavior(row, snapPosition = SnapPosition.Start)) {
+                items(items, key = { it.id }) { video ->
+                    val watched = snapshot.history.firstOrNull { it.video.id == video.id }
+                    val progress = watched?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs }
+                    Box(Modifier.width(cardWidth)) {
+                        VideoCard(video, channel, compact = true, progress = progress) { open(video) }
+                    }
+                }
+            }
+        }
+    }
 }
