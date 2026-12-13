@@ -51,6 +51,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                       onWindowMode: (PlaybackPresentation) -> Unit, recommendations: RecommendationStore,
                       shorts: ShortsFeedViewModel) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
+    var homeScrollRequest by rememberSaveable { mutableIntStateOf(0) }
+    var subScrollRequest by rememberSaveable { mutableIntStateOf(0) }
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -226,6 +228,10 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     toggle = watch::togglePlayback,
                     close = { watch.close(); presentation = PlaybackPresentation.MINI.name })
                 YtBottomBar(destination) {
+                    if (it == destination && !searchOpen && channelUrl == null) {
+                        if (it == Destination.HOME) homeScrollRequest++
+                        if (it == Destination.SUBSCRIPTIONS) subScrollRequest++
+                    }
                     selected = it.name
                     diagnosticsOpen = false
                     settingsOpen = false
@@ -260,7 +266,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     ::openVideo, ::openChannel, local.searches.map { it.query }, library::removeSearch, library::clearSearches)
             } else when (destination) {
                 Destination.HOME -> holder.SaveableStateProvider("home") {
-                    HomeScreen(homeState.copy(items = visible(homeState.items)), home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized)
+                    HomeScreen(homeState.copy(items = visible(homeState.items)), home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized, scrollRequest = homeScrollRequest)
                 }
                 Destination.SHORTS -> holder.SaveableStateProvider("shorts") {
                     var shortSettings by remember(playback.activeId) { mutableStateOf(false) }
@@ -279,7 +285,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     }
                 }
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
-                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers)
+                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers, scrollRequest = subScrollRequest)
                 }
                 Destination.PROFILE -> when {
                     playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {
