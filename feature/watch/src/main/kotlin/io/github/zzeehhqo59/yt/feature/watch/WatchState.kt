@@ -33,7 +33,8 @@ data class WatchState(
     val description: VideoDescription? = null,
     val captionAppearance: CaptionAppearance = CaptionAppearance(),
     val audioOnly: Boolean = false,
-    val audioOnlyAvailable: Boolean = false
+    val audioOnlyAvailable: Boolean = false,
+    val audioOnlyUnavailable: Boolean = false
 )
 
 /** Only explicit provider exceptions establish an access restriction; never infer from a title. */
