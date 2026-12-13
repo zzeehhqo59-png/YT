@@ -39,6 +39,8 @@ import io.github.zzeehhqo59.yt.feature.watch.MiniPlayer
 import io.github.zzeehhqo59.yt.feature.watch.WatchScreen
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
 import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
+import io.github.zzeehhqo59.yt.feature.watch.WatchSettingsDialog
+import io.github.zzeehhqo59.yt.feature.watch.VideoDescriptionDialog
 
 @Composable
 internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
@@ -110,6 +112,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         channelStack.forEach { holder.removeState("channel:" + it) }
         channelStack = arrayListOf()
     }
+    fun openHashtag(tag: String) {
+        presentation = PlaybackPresentation.MINI.name
+        clearChannels()
+        startSearch()
+        search.editQuery(tag)
+        search.submit()
+    }
     fun backChannel() {
         channelStack.lastOrNull()?.let { holder.removeState("channel:" + it) }
         channelStack = ArrayList(channelStack.dropLast(1))
@@ -163,7 +172,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             onFullscreen = { presentation = if (mode == PlaybackPresentation.FULLSCREEN)
                 PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
             onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
-            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds) { video ->
+            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds,
+            onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag) { video ->
             WatchActions(video, local, library)
         }
         return
@@ -251,11 +261,19 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     HomeScreen(homeState.copy(items = visible(homeState.items)), home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized)
                 }
                 Destination.SHORTS -> holder.SaveableStateProvider("shorts") {
+                    var shortSettings by remember(playback.activeId) { mutableStateOf(false) }
+                    var shortDescription by remember(playback.activeId) { mutableStateOf(false) }
                     ShortsScreen(shortsFeed.copy(items = visible(shortsFeed.items)), playback, watch.player, watch::openShort,
                         watch::prefetchShort, watch::togglePlayback, shorts::more, shorts::refresh,
-                        onNoClip = watch::leaveShorts, onChannel = ::openChannel) { video ->
+                        onNoClip = watch::leaveShorts, onChannel = ::openChannel,
+                        onSettings = { shortSettings = true }, onDescription = { shortDescription = true }) { video ->
                         ShortActions(video, local, library,
                             save = { pickerVideo = video })
+                    }
+                    if (shortSettings) WatchSettingsDialog(playback, watch.player, { shortSettings = false },
+                        watch::selectQuality, watch::selectSpeed, watch::selectAudio, watch::selectCaption)
+                    if (shortDescription) playback.description?.let { description ->
+                        VideoDescriptionDialog(description, watch.player, { shortDescription = false }, ::openHashtag)
                     }
                 }
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
