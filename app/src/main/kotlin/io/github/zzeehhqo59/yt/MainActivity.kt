@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity() {
     private fun applyPlaybackWindow(mode: PlaybackPresentation) {
         windowMode = mode
         if (inPip) return
+        connectedWatch?.let { updatePipParams(it, it.advanced.value.autoPip) }
         val orientation = when (mode) {
             PlaybackPresentation.FULLSCREEN -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             PlaybackPresentation.WATCH -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
