@@ -18,7 +18,8 @@ import io.github.zzeehhqo59.yt.core.database.LibrarySnapshot
 import io.github.zzeehhqo59.yt.core.database.LocalLibrary
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.PlaylistCover
-import io.github.zzeehhqo59.yt.designsystem.VideoCard
+import io.github.zzeehhqo59.yt.designsystem.PlaylistDetail
+import io.github.zzeehhqo59.yt.designsystem.VideoCardAction
 
 @Composable
 internal fun PlaylistMenu(snapshot: LibrarySnapshot, open: () -> Unit) {
@@ -30,11 +31,12 @@ internal fun PlaylistMenu(snapshot: LibrarySnapshot, open: () -> Unit) {
 
 @Composable
 internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, close: () -> Unit,
-                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, initialSelection: String? = null) {
+                           open: (VideoSummary) -> Unit, channel: (String) -> Unit, initialSelection: String? = null,
+                           playAll: (List<VideoSummary>) -> Unit, downloadAll: (List<VideoSummary>) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(initialSelection) }
     var creating by rememberSaveable { mutableStateOf(false) }
     val bundle = snapshot.playlists.firstOrNull { it.playlist.id == selected }
-    BackHandler(selected != null) { selected = null }
+    BackHandler(selected != null) { if (initialSelection != null) close() else selected = null }
     LaunchedEffect(snapshot.loaded, bundle, selected) {
         if (snapshot.loaded && selected != null && bundle == null) selected = null
     }
@@ -42,7 +44,7 @@ internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, cl
         close = { creating = false }, save = { library.createPlaylist(it) })
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { if (selected == null) close() else selected = null }) { Text(stringResource(R.string.local_back)) }
+            TextButton(onClick = { if (selected == null || initialSelection != null) close() else selected = null }) { Text(stringResource(R.string.local_back)) }
             Text(bundle?.playlist?.name ?: stringResource(R.string.playlist_title),
                 Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (bundle == null) PlaylistAddButton(snapshot.loaded) { creating = true }
@@ -68,30 +70,23 @@ internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, cl
                 }
             }
         } else {
-            val videos = bundle.orderedVideos
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.playlist_count, videos.size), Modifier.weight(1f))
-            }
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (videos.isEmpty()) item { Text(stringResource(R.string.playlist_empty_videos), Modifier.padding(20.dp)) }
-                itemsIndexed(videos, key = { _, item -> item.video.id }) { index, item ->
-                    Column {
-                        VideoCard(item.video.summary(), channel) { open(item.video.summary()) }
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text((index + 1).toString(), Modifier.weight(1f))
-                            TextButton(enabled = index > 0, onClick = { library.movePlaylistVideo(bundle.playlist.id, item.video.id, -1) }) {
-                                Text(stringResource(R.string.playlist_up))
-                            }
-                            TextButton(enabled = index < videos.lastIndex, onClick = { library.movePlaylistVideo(bundle.playlist.id, item.video.id, 1) }) {
-                                Text(stringResource(R.string.playlist_down))
-                            }
-                            TextButton(onClick = { library.setPlaylistVideo(bundle.playlist.id, item.video.summary(), false) }) {
-                                Text(stringResource(R.string.local_remove))
-                            }
-                        }
-                    }
-                }
-            }
+            val videos = bundle.orderedVideos.map { it.video.summary() }
+            val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
+            val watched = snapshot.history.associateBy { it.video.id }
+            val up = stringResource(R.string.playlist_up)
+            val down = stringResource(R.string.playlist_down)
+            val remove = stringResource(R.string.local_remove)
+            PlaylistDetail(bundle.playlist.name,
+                (if (thai) "เพลย์ลิสต์ · ส่วนตัว · " else "Playlist · Private · ") + stringResource(R.string.playlist_count, videos.size),
+                videos.firstOrNull()?.thumbnailUrl, videos, open, channel,
+                playAll = { playAll(videos) }, downloadAll = { downloadAll(videos) },
+                progress = { id -> watched[id]?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs } },
+                rowActions = { video ->
+                    val index = videos.indexOfFirst { it.id == video.id }
+                    listOf(VideoCardAction(up, index > 0) { library.movePlaylistVideo(bundle.playlist.id, video.id, -1) },
+                        VideoCardAction(down, index in 0 until videos.lastIndex) { library.movePlaylistVideo(bundle.playlist.id, video.id, 1) },
+                        VideoCardAction(remove) { library.setPlaylistVideo(bundle.playlist.id, video, false) })
+                })
         }
     }
 }
