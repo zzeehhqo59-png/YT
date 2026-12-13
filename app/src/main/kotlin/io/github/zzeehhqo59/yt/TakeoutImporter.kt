@@ -12,7 +12,7 @@ import java.io.InputStream
 import java.util.Locale
 import java.util.zip.ZipFile
 
-internal data class TakeoutResult(val imported: Int, val readable: Int, val skipped: Int, val indexOnly: Boolean)
+internal data class TakeoutResult(val imported: Int, val readable: Int, val skipped: Int, val indexOnly: Boolean, val writeFailures: Int = 0, val archiveFailed: Boolean = false)
 
 /** Offline, bounded subscription import. Archive entry names are never extracted to disk. */
 internal object TakeoutImporter {
@@ -26,6 +26,8 @@ internal object TakeoutImporter {
         var skipped = 0
         var indexFound = false
         var recognized = 0
+        var writeFailures = 0
+        var archiveFailed = false
 
         suspend fun consume(kind: String, input: InputStream) {
             recognized++
@@ -48,7 +50,7 @@ internal object TakeoutImporter {
                         val constraint = generateSequence<Throwable>(failure) { it.cause }.take(8)
                             .any { it is android.database.sqlite.SQLiteConstraintException || it is IllegalArgumentException }
                         val split = if (constraint) splitTakeoutBatch(batch) else emptyList()
-                        if (split.size <= 1) skipped += batch.count.coerceAtLeast(1)
+                        if (split.size <= 1) writeFailures += batch.count.coerceAtLeast(1)
                         else for (child in split) persist(child)
                     }
                 }
@@ -111,10 +113,10 @@ internal object TakeoutImporter {
                     }
                 }
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { skipped++ }
+            catch (_: Exception) { archiveFailed = true }
             finally { temp?.delete() }
         }
-        return TakeoutResult(imported, readable, skipped, indexFound && recognized == 0 && readable == 0)
+        return TakeoutResult(imported, readable, skipped, indexFound && recognized == 0 && readable == 0, writeFailures, archiveFailed)
     }
 
     internal fun identify(path: String, standalone: Boolean = false): String? {
