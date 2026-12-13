@@ -41,6 +41,13 @@ internal class OfflineStore private constructor(context: Context) {
     val state = rows.asStateFlow()
     private val wifiSetting = MutableStateFlow(prefs.getBoolean("wifi", true))
     val wifiOnly = wifiSetting.asStateFlow()
+    private val qualitySetting = MutableStateFlow(prefs.getInt("default_quality", 720).takeIf { it in DOWNLOAD_QUALITIES } ?: 720)
+    val defaultQuality = qualitySetting.asStateFlow()
+    suspend fun setDefaultQuality(value: Int) = withContext(Dispatchers.IO) {
+        require(value in DOWNLOAD_QUALITIES)
+        check(prefs.edit().putInt("default_quality", value).commit())
+        qualitySetting.value = value
+    }
     private fun validId(id: String) = id.matches(Regex("[A-Za-z0-9_-]{11}"))
     internal fun folder(id: String): File {
         require(validId(id))
@@ -195,6 +202,7 @@ internal class OfflineStore private constructor(context: Context) {
     }
 
     companion object {
+        val DOWNLOAD_QUALITIES = listOf(360, 480, 720, 1080, 0)
         @Volatile private var instance: OfflineStore? = null
         fun get(context: Context): OfflineStore = instance ?: synchronized(this) {
             instance ?: OfflineStore(context).also { instance = it }
