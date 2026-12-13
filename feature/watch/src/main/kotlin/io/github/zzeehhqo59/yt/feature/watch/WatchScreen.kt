@@ -25,7 +25,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                 onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
                 seekSeconds: Int = 10,
                 onAudio: (String?) -> Unit = {}, onCaption: (String?) -> Unit = {},
-                onHashtag: (String) -> Unit = {},
+                onHashtag: (String) -> Unit = {}, onComments: () -> Unit = {},
                 videoActions: @Composable (VideoSummary) -> Unit = {}) {
     var settingsOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
     var descriptionOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
@@ -41,6 +41,11 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                     state.video?.let { video ->
                         item(key = "metadata") {
                             WatchMetadata(video, onChannelOpen, state.description != null, { descriptionOpen = true }) { videoActions(video) }
+                        }
+                    }
+                    if (state.video != null) item(key = "comments") {
+                        OutlinedButton(onClick = onComments, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            Text(stringResource(R.string.comments_title))
                         }
                     }
                     if (state.related.isNotEmpty()) item(key = "related") {
