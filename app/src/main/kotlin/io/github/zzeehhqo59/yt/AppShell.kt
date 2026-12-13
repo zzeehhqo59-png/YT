@@ -14,6 +14,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.zzeehhqo59.yt.core.database.*
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticEvent
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
@@ -71,10 +72,15 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         if (shortsVisible) {
             // Entering Shorts hands the existing player to the vertical feed.
             if (!watch.isShortSession && watch.state.value.activeId != null) watch.close()
-            shorts.activate(thai)
         } else {
-            shorts.deactivate()
             watch.leaveShorts()
+        }
+    }
+    LifecycleStartEffect(shortsVisible, thai) {
+        if (shortsVisible) shorts.activate(thai) else shorts.deactivate()
+        onStopOrDispose {
+            shorts.deactivate()
+            watch.clearPrefetch()
         }
     }
 
@@ -177,7 +183,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             contentDescription = stringResource(if (showBack) R.string.close_search else R.string.open_search))
                     }
                 }
-            } else Spacer(Modifier.statusBarsPadding())
+            } else Spacer(Modifier.fillMaxWidth().statusBarsPadding())
         },
         bottomBar = {
             Column {

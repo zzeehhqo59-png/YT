@@ -89,6 +89,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         override fun onPlayerError(error: PlaybackException) {
             if (released || videoId == null || mutable.value.phase == WatchPhase.RESOLVING) return
             if (shortMode) shortVisit.invalidate()
+            prefetch.clear()
             resumePosition = controller.position
             val status = PlaybackController.httpStatus(error)
             if (!refreshed && status in setOf(403, 410) && foreground) {
@@ -229,6 +230,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun retry() {
+        prefetch.clear()
         if (mutable.value.phase == WatchPhase.RESOLVING) return
         refreshed = false
         adaptiveFallback = false

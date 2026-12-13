@@ -49,15 +49,16 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
         }
         return
     }
-    val pager = rememberPagerState { items.size + 1 }
+    val pager = rememberPagerState { items.size }
     val index = pager.settledPage
     val current = items.getOrNull(index)
     var previousPage by remember { mutableIntStateOf(-1) }
+    var previousId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(index, current?.id) {
-        if (current != null) open(current, previousPage >= 0 && previousPage != index)
-        else onNoClip()
+        if (current != null) open(current, previousPage >= 0 && previousPage != index &&
+            items.any { it.id == previousId })
         previousPage = index
-        if (current == null && !feed.exhausted && !feed.limited && feed.error == null && !feed.loading) more()
+        previousId = current?.id
     }
     LaunchedEffect(current?.id, playback.phase, playback.activeId) {
         if (current != null && playback.activeId == current.id && playback.phase == WatchPhase.READY &&
@@ -68,25 +69,29 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
         if (current?.id == playback.activeId && playback.phase == WatchPhase.READY && playback.playing)
             next?.let { prefetch(it.id) }
     }
-    VerticalPager(state = pager, modifier = Modifier.fillMaxSize().background(Color.Black),
-        key = { i -> items.getOrNull(i)?.id ?: "shorts-more" }) { page ->
-        val video = items.getOrNull(page)
-        if (video == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (feed.loading) CircularProgressIndicator(color = Color.White)
-                    else {
-                        Text(stringResource(if (feed.limited) R.string.shorts_limited else R.string.shorts_more), color = Color.White)
-                        feed.error?.let { Text(it, color = Color.LightGray) }
-                        Button(onClick = if (feed.exhausted) refresh else more) {
-                            Text(stringResource(if (feed.exhausted) R.string.shorts_refresh else R.string.shorts_retry))
-                        }
-                    }
-                }
-            }
-        } else {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { i -> items[i].id }) { page ->
+            val video = items[page]
             val active = page == index && playback.activeId == video.id
             ShortPage(video, active, playback, player, toggle, actions)
+        }
+        if (index >= items.lastIndex - 1) {
+            if (feed.loading) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(16.dp).size(24.dp),
+                color = Color.White, strokeWidth = 2.dp)
+            else if (index == items.lastIndex || feed.error != null) {
+                Column(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    horizontalAlignment = Alignment.End) {
+                    FilledTonalButton(onClick = if (feed.exhausted) refresh else more) {
+                        Text(stringResource(when {
+                            feed.exhausted -> R.string.shorts_refresh
+                            feed.error != null -> R.string.shorts_retry
+                            else -> R.string.shorts_more
+                        }))
+                    }
+                    if (feed.limited) Text(stringResource(R.string.shorts_limited),
+                        color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
 }

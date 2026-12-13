@@ -29,6 +29,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
                 retryAfter = SystemClock.elapsedRealtime() + if (kind == FailureKind.RATE_LIMITED) 60_000 else 30_000
                 diagnostics.report(if (kind == FailureKind.RATE_LIMITED) ErrorCode.RATE_LIMITED else ErrorCode.PREFETCH,
                     Operation.SHORTS_PREFETCH)
+                if (kind == FailureKind.RATE_LIMITED) throw error
                 null
             }
         }

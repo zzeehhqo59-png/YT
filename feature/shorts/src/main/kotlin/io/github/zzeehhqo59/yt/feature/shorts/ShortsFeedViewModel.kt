@@ -94,7 +94,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val turn = rotation++
                 val query = queries[Math.floorMod(turn, queries.size)]
                 fun collect(items: List<VideoSummary>) {
-                    items.filter { it.isShort && prefs.allows(it) }.forEach { candidates.putIfAbsent(it.id, it) }
+                    items.asSequence().filter { it.isShort && prefs.allows(it) }.take(80 - candidates.size).forEach { candidates.putIfAbsent(it.id, it) }
                 }
                 fun discover(items: List<VideoSummary>) {
                     items.mapNotNull { channelId(it.channelUrl) }.distinct().forEach { id ->
@@ -117,6 +117,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     discover(page.items)
                 }
                 val subscribed = if (prefs.enabled) local.subscriptions.filter { it.subscribedAt > prefs.resetAt }
+                    .filter { prefs.allows(VideoSummary("", "", it.name, null, null, channelUrl = it.url)) }
                     .map { it.id }.filter { it !in seenChannels }.take(2) else emptyList()
                 val channels = (subscribed + discovered.take(4)).distinct().take(if (candidates.size >= 10) 1 else 3)
                 for (id in channels) {
@@ -127,12 +128,14 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                         val page = source.channelShorts(id, cursors[key])
                         currentCoroutineContext().ensureActive()
                         collect(page.items)
-                        if (page.continuation == null) { seenChannels.add(id); discovered.remove(id) }
+                        if (page.continuation == null) { seenChannels.add(id); discovered.remove(id); cursors.remove(key) }
                         else cursors[key] = page.continuation
                     }
                     // A failed/nonexistent channel is not retried endlessly.
                     if (failure !== previousFailure && proceed) { seenChannels.add(id); discovered.remove(id) }
                 }
+                while (seenChannels.size > 128) seenChannels.remove(seenChannels.first())
+                while (cursors.size > 48) cursors.remove(cursors.keys.first())
                 val latest = recommendations.state.value ?: prefs
                 val ranked = withContext(Dispatchers.Default) {
                     ShortsRanker.rank(candidates.values.toList(), local, latest, System.currentTimeMillis())
