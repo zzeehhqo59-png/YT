@@ -3,6 +3,7 @@ package io.github.zzeehhqo59.yt.feature.watch
 import io.github.zzeehhqo59.yt.core.model.SourceKind
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.core.model.VideoDescription
+import io.github.zzeehhqo59.yt.core.settings.CaptionAppearance
 
 enum class WatchPhase { RESOLVING, PREPARING, READY, FAILED }
 enum class WatchFailure { NETWORK, LIMITED, EXTRACTOR, NO_STREAM, PLAYBACK }
@@ -29,7 +30,8 @@ data class WatchState(
     val selectedAudioId: String? = null,
     val selectedCaptionId: String? = null,
     val languageSaveFailed: Boolean = false,
-    val description: VideoDescription? = null
+    val description: VideoDescription? = null,
+    val captionAppearance: CaptionAppearance = CaptionAppearance()
 )
 
 /** Only explicit provider exceptions establish an access restriction; never infer from a title. */
