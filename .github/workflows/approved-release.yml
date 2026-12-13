@@ -1,0 +1,100 @@
+name: Approved candidate integration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-candidate.json', '.github/workflows/approved-release.yml']
+  workflow_run:
+    workflows: ['Android CI']
+    types: [completed]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: approved-candidate-integration
+  cancel-in-progress: false
+jobs:
+  integrate:
+    if: github.repository == 'zzeehhqo59-png/YT' && (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch != 'main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      # No checkout, third-party action, artifact, or execution of PR-controlled code.
+      - name: Verify explicit candidate and integrate after both CI runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          candidate="$(gh api "repos/$repo/contents/.github/release-candidate.json?ref=main" --jq .content | base64 --decode)"
+          pr="$(jq -er '.pr | select(type == "number" and . > 0 and . == floor)' <<< "$candidate")"
+          head="$(jq -er '.head | select(test("^[0-9a-f]{40}$"))' <<< "$candidate")"
+          base="$(jq -er '.base | select(test("^[0-9a-f]{40}$"))' <<< "$candidate")"
+          version="$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' <<< "$candidate")"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            event_head="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
+            [[ "$event_head" == "$head" ]] || exit 0
+          fi
+          pull="$(gh api "repos/$repo/pulls/$pr")"
+          current="$(gh api "repos/$repo/git/refs/heads/main" --jq .object.sha)"
+          # Already merged by this pipeline: recovery dispatch only if same merge is still main.
+          if [[ "$(jq -r .merged <<< "$pull")" == true ]]; then
+            merged="$(jq -r .merge_commit_sha <<< "$pull")"
+            [[ "$current" == "$merged" ]] || exit 0
+            [[ "$(jq -r .head.sha <<< "$pull")" == "$head" ]] || exit 0
+          else
+            jq -e --arg repo "$repo" --arg head "$head" '
+              .state == "open" and .draft == false and .head.sha == $head
+              and .head.repo.full_name == $repo and .base.ref == "main"
+              and .base.repo.full_name == $repo' <<< "$pull" >/dev/null || {
+              echo "Candidate changed or is not an approved same-repository PR"; exit 0;
+            }
+            # The only permitted base change since review is the direct approval commit.
+            if [[ "$current" != "$base" ]]; then
+              approval="$(gh api "repos/$repo/commits/$current")"
+              jq -e --arg base "$base" '
+                (.parents | length) == 1 and .parents[0].sha == $base
+                and (.files | length) > 0
+                and all(.files[]; .filename == ".github/release-candidate.json"
+                  or .filename == ".github/workflows/approved-release.yml"
+                  or .filename == "docs/AUTOMATED_RELEASE.md")' <<< "$approval" >/dev/null || {
+                  echo "Base changed outside approval; refusing to merge"; exit 1;
+              }
+            fi
+            # Check latest run for each event and exact approved head, not a branch name alone.
+            for event in push pull_request; do
+              runs="$(gh api "repos/$repo/actions/workflows/android-ci.yml/runs?head_sha=$head&event=$event&per_page=20")"
+              result="$(jq -r --arg head "$head" --arg repo "$repo" --arg event "$event" --arg base "$base" --arg current "$current" --argjson pr "$pr" '
+                [.workflow_runs[] | select(.head_sha == $head and .head_repository.full_name == $repo and .event == $event)
+                  | select($event == "push" or any(.pull_requests[]?; .number == $pr and (.base.sha == $base or .base.sha == $current)))]
+                | sort_by(.created_at) | last | if . == null then "missing" else (.conclusion // .status) end' <<< "$runs")"
+              echo "$event CI: $result"
+              [[ "$result" == success ]] || exit 0
+            done
+            # GitHub may temporarily return null while computing mergeability.
+            for attempt in 1 2 3; do
+              pull="$(gh api "repos/$repo/pulls/$pr")"
+              [[ "$(jq -r .head.sha <<< "$pull")" == "$head" ]] || exit 1
+              [[ "$(jq -r .mergeable <<< "$pull")" != null ]] && break
+              sleep 2
+            done
+            [[ "$(jq -r .mergeable <<< "$pull")" == true ]] || { echo "Not mergeable"; exit 1; }
+            [[ "$(gh api "repos/$repo/git/refs/heads/main" --jq .object.sha)" == "$current" ]] || exit 1
+            merge="$(gh api -X PUT "repos/$repo/pulls/$pr/merge" -f sha="$head" -f merge_method=squash -f commit_title="release: YT $version" -f commit_message="Approved exact head $head; push and pull request CI passed. Signed candidate only; device acceptance pending.")"
+            merged="$(jq -er 'select(.merged == true) | .sha' <<< "$merge")"
+            parents="$(gh api "repos/$repo/git/commits/$merged")"
+            jq -e --arg current "$current" '.parents[0].sha == $current' <<< "$parents" >/dev/null
+          fi
+          [[ "$(gh api "repos/$repo/git/refs/heads/main" --jq .object.sha)" == "$merged" ]] || exit 1
+          # GITHUB_TOKEN-triggered pushes do not recursively start normal push workflows.
+          # Explicit dispatch is the supported exception. Signing stays on main.
+          for workflow in signed-release.yml android-ci.yml; do
+            runs="$(gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$merged&per_page=10")"
+            if [[ "$(jq -r '.total_count' <<< "$runs")" == 0 ]]; then
+              gh api -X POST "repos/$repo/actions/workflows/$workflow/dispatches" -f ref=main
+              echo "Dispatched $workflow for $merged"
+            fi
+          done
