@@ -24,7 +24,8 @@ class PlaybackController(context: Context) {
     val seekable: Boolean get() = exo.isCurrentMediaItemSeekable
 
     fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float,
-                preferredHeight: Int? = null, caption: PlaybackCaption? = null, preferredAudioLanguage: String? = null, preferredCaptionLanguage: String? = null) {
+                preferredHeight: Int? = null, caption: PlaybackCaption? = null, preferredAudioLanguage: String? = null, preferredCaptionLanguage: String? = null,
+                captionsEnabled: Boolean = caption != null || preferredCaptionLanguage != null) {
         // Reset any previous video cap before preparing the next stream.
         val height = if (QualitySelector.adaptive(option)) preferredHeight else null
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -34,7 +35,7 @@ class PlaybackController(context: Context) {
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setPreferredAudioLanguage(preferredAudioLanguage)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null && preferredCaptionLanguage == null)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captionsEnabled)
             .setPreferredTextLanguage(caption?.language ?: preferredCaptionLanguage)
             .build()
         exo.setMediaSource(sources.create(option, caption), if (positionMs > 0) positionMs else C.TIME_UNSET)
