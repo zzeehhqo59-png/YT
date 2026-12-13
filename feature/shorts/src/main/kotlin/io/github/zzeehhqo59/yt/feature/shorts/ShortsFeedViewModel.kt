@@ -86,11 +86,11 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
             try {
                 val prefs = recommendations.state.filterNotNull().first()
                 val local = library.state.first { it.loaded || it.error != null }
-                val excluded = library.state.value.history.mapTo(hashSetOf()) { it.video.id }.apply { addAll(recommendations.exposedShortIds()) }
+                val excluded = recommendations.exposedShortIds().toMutableSet().apply { if (prefs.enabled) addAll(prefs.learnedVideos.keys) }
                 val fixed = if (thai) listOf("shorts ไทย", "shorts ทำอาหาร", "shorts ท่องเที่ยว", "shorts สัตว์", "shorts เกม", "shorts วิทยาศาสตร์", "shorts ตลก", "shorts ดนตรี")
                     else listOf("shorts", "shorts cooking", "shorts travel", "shorts animals", "shorts gaming", "shorts science", "shorts comedy", "shorts music")
-                val personal = if (prefs.enabled && local.loaded) local.searches.filter { it.searchedAt > prefs.resetAt }
-                    .take(3).map { it.query.take(80) + " shorts" } else emptyList()
+                val personal = if (prefs.enabled && local.loaded) prefs.learnedSearches.entries.filter { it.value > prefs.resetAt }.sortedByDescending { it.value }
+                    .take(3).map { it.key.take(80) + " shorts" } else emptyList()
                 val queries = (fixed + personal).distinct()
                 val turn = rotation++
                 val query = queries[Math.floorMod(turn, queries.size)]
