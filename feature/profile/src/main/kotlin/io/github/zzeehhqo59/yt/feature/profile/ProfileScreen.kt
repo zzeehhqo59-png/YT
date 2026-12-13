@@ -44,29 +44,13 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
             key(page) {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(if (page == null) 0.dp else 12.dp)) {
+                    SettingsSection(if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th") "ทั่วไป" else "General")
                     SettingsGroup("general", stringResource(R.string.profile_general),
                         keywords = stringResource(R.string.profile_settings_theme_keywords)) {
-                        Text(stringResource(R.string.profile_theme), style = MaterialTheme.typography.titleMedium)
-        Column(Modifier.selectableGroup()) {
-            ThemePreference.entries.forEach { option ->
-                val label = when (option) {
-                    ThemePreference.SYSTEM -> R.string.profile_system
-                    ThemePreference.LIGHT -> R.string.profile_light
-                    ThemePreference.DARK -> R.string.profile_dark
-                }
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .selectable(selected = theme == option, enabled = !saving, role = Role.RadioButton,
-                        onClick = { onThemeChange(option) }),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = theme == option, onClick = null, enabled = !saving)
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(label))
-                }
-            }
-        }
-        if (saveFailed) Text(stringResource(R.string.profile_settings_error), color = MaterialTheme.colorScheme.error)
+                        ThemeSetting(theme, saving, saveFailed, onThemeChange)
                     }
                     libraryContent()
+                    SettingsSection(if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th") "ความช่วยเหลือและข้อมูล" else "Help and information")
                     SettingsGroup("diagnostics", stringResource(R.string.profile_diag), keywords = "diagnostics errors ระบบ ข้อผิดพลาด") {
                         OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.profile_diag))
@@ -110,4 +94,50 @@ fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible:
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@Composable
+fun SettingsSection(title: String) {
+    if (LocalSettingsPage.current == null && LocalSettingsQuery.current.isEmpty()) {
+        HorizontalDivider(Modifier.padding(top = 12.dp))
+        Text(title, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun themeLabel(option: ThemePreference) = when (option) {
+    ThemePreference.SYSTEM -> R.string.profile_system
+    ThemePreference.LIGHT -> R.string.profile_light
+    ThemePreference.DARK -> R.string.profile_dark
+}
+
+@Composable
+private fun ThemeSetting(theme: ThemePreference, saving: Boolean, saveFailed: Boolean, change: (ThemePreference) -> Unit) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable(enabled = !saving, role = Role.Button) { choosing = true }
+        .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.profile_theme), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(themeLabel(theme)), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Default.KeyboardArrowRight, contentDescription = null)
+    }
+    if (saveFailed) Text(stringResource(R.string.profile_settings_error), color = MaterialTheme.colorScheme.error)
+    if (choosing) AlertDialog(onDismissRequest = { choosing = false },
+        title = { Text(stringResource(R.string.profile_theme)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                ThemePreference.entries.forEach { option ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected = theme == option, enabled = !saving, role = Role.RadioButton,
+                            onClick = { change(option); choosing = false }),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = theme == option, onClick = null, enabled = !saving)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(themeLabel(option)))
+                    }
+                }
+            }
+        }, confirmButton = {})
 }
