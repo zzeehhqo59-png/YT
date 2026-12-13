@@ -280,14 +280,14 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         commentsVideo?.takeIf { it == playback.activeId && mode == PlaybackPresentation.WATCH }?.let { id ->
             CommentsSheet(id, commentsVm) { commentsVideo = null }
         }
-    downloadTargets?.let { items -> OfflineChoiceDialog(items, offline, { downloadTargets = null }) { count ->
-        offlineMessage = if (thai) "เพิ่มเข้าคิวดาวน์โหลด $count รายการ" else "Queued $count downloads"
-    } }
-    offlineMessage?.let { message -> AlertDialog(onDismissRequest = { offlineMessage = null },
-        title = { Text(if (thai) "ดาวน์โหลด / เพลย์ลิสต์" else "Downloads / playlist") }, text = { Text(message) },
-        confirmButton = { TextButton(onClick = { offlineMessage = null }) { Text(if (thai) "ตกลง" else "OK") } }) }
-    if (playlistBusy) AlertDialog(onDismissRequest = {}, title = { Text(if (thai) "กำลังโหลดเพลย์ลิสต์" else "Loading playlist") },
-        text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})
+        downloadTargets?.let { items -> OfflineChoiceDialog(items, offline, { downloadTargets = null }) { count ->
+            offlineMessage = if (thai) "เพิ่มเข้าคิวดาวน์โหลด $count รายการ" else "Queued $count downloads"
+        } }
+        offlineMessage?.let { message -> AlertDialog(onDismissRequest = { offlineMessage = null },
+            title = { Text(if (thai) "ดาวน์โหลด / เพลย์ลิสต์" else "Downloads / playlist") }, text = { Text(message) },
+            confirmButton = { TextButton(onClick = { offlineMessage = null }) { Text(if (thai) "ตกลง" else "OK") } }) }
+        if (playlistBusy) AlertDialog(onDismissRequest = {}, title = { Text(if (thai) "กำลังโหลดเพลย์ลิสต์" else "Loading playlist") },
+            text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})
         return
     }
 
