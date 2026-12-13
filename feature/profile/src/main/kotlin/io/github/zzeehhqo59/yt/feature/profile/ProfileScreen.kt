@@ -80,11 +80,12 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
 
 /** A root navigation row or the selected page's actual controls; no hidden accordion state. */
 @Composable
-fun SettingsGroup(id: String, title: String, keywords: String = "", content: @Composable () -> Unit) {
+fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible: Boolean = true, content: @Composable () -> Unit) {
     val page = LocalSettingsPage.current
     val query = LocalSettingsQuery.current
     val navigate = LocalSettingsNavigate.current
     if (page != null && page != id) return
+    if (page == null && !rootVisible) return
     if (page == null && query.isNotEmpty() && query.split(Regex("\\s+")).any {
             !("$title $keywords").contains(it, ignoreCase = true)
         }) return
