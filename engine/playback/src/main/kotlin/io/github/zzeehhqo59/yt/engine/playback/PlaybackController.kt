@@ -24,13 +24,15 @@ class PlaybackController(context: Context) {
     val seekable: Boolean get() = exo.isCurrentMediaItemSeekable
 
     fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float,
-                preferredHeight: Int? = null, caption: PlaybackCaption? = null) {
+                preferredHeight: Int? = null, caption: PlaybackCaption? = null, preferredAudioLanguage: String? = null) {
         // Reset any previous video cap before preparing the next stream.
         val height = if (QualitySelector.adaptive(option)) preferredHeight else null
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
             .setForceHighestSupportedBitrate(height != null)
             .setForceLowestBitrate(false)
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setPreferredAudioLanguage(preferredAudioLanguage)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
             .setPreferredTextLanguage(caption?.language)
             .build()
