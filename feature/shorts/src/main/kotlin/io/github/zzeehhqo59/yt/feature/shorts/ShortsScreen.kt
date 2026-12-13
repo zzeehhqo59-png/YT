@@ -21,6 +21,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
 import io.github.zzeehhqo59.yt.feature.watch.WatchPhase
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
 import kotlinx.coroutines.delay
@@ -32,6 +33,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
                  open: (VideoSummary, Boolean) -> Unit, prefetch: (String) -> Unit,
                  toggle: () -> Unit, more: () -> Unit, refresh: () -> Unit,
                  onNoClip: () -> Unit,
+                 onChannel: (String) -> Unit,
                  actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val items = feed.items
     if (items.isEmpty()) {
@@ -73,7 +75,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { i -> items[i].id }) { page ->
             val video = items[page]
             val active = page == index && playback.activeId == video.id
-            ShortPage(video, active, playback, player, toggle, actions)
+            ShortPage(video, active, playback, player, toggle, onChannel, actions)
         }
         if (index >= items.lastIndex - 1) {
             if (feed.loading) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(16.dp).size(24.dp),
@@ -99,7 +101,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState, player: Player,
-                      toggle: () -> Unit, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
+                      toggle: () -> Unit, onChannel: (String) -> Unit, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val ready = active && playback.phase == WatchPhase.READY
     var progress by remember(video.id) { mutableFloatStateOf(0f) }
     LaunchedEffect(active, ready) {
@@ -123,17 +125,22 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                 modifier = Modifier.fillMaxSize())
             Box(Modifier.matchParentSize().clickable(onClick = toggle))
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(180.dp)
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f)))))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(128.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .82f)))))
         Text(stringResource(R.string.shorts_title), color = Color.White, style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 92.dp, bottom = 20.dp),
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 68.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(video.channelName, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(video.title, color = Color.White, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChannelAvatar(video.channelAvatarUrl, video.channelName, video.channelUrl?.let { url -> { onChannel(url) } }, size = 32.dp)
+                Text(video.channelName, color = Color.White, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).then(video.channelUrl?.let { url -> Modifier.clickable { onChannel(url) } } ?: Modifier))
+            }
+            Text(video.title, color = Color.White, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             actions(video)
         }
         if (active && playback.phase in setOf(WatchPhase.RESOLVING, WatchPhase.PREPARING))
