@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.home
 
+import io.github.zzeehhqo59.yt.core.cache.FeedCache
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
 import io.github.zzeehhqo59.yt.core.diagnostics.ErrorCode
 import io.github.zzeehhqo59.yt.core.diagnostics.Operation
@@ -17,7 +18,7 @@ internal class FeedController(
     private val scope: CoroutineScope,
     private val diagnostics: DiagnosticStore,
     private val operation: Operation,
-    private val disk: HomeFeedCache? = null,
+    private val disk: FeedCache? = null,
     private val fetch: suspend (String, String?) -> VideoPage
 ) {
     private data class Cache(val state: FeedState, val timestamp: Long)
@@ -84,7 +85,7 @@ internal class FeedController(
                     next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true)
                 mutable.value = next
                 failedMore = false
-                cache[k] = Cache(next, System.nanoTime())
+                cache[k] = Cache(next, if (more) cache[k]?.timestamp ?: System.nanoTime() else System.nanoTime())
                 while (cache.size > 8) cache.remove(cache.keys.first())
                 // First-page refresh only. Never restore a process-local continuation token from disk.
                 if (!more && disk != null) {
@@ -110,6 +111,8 @@ internal class FeedController(
             }
         }
     }
+
+    fun trimMemory() { cache.clear() }
 
     fun clear() { job?.cancel(); key = null; mutable.value = FeedState(); failedMore = false }
 

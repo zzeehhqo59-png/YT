@@ -10,7 +10,8 @@ data class LibrarySnapshot(
     val subscriptions: List<SubscriptionRow> = emptyList(),
     val searches: List<SearchRow> = emptyList(),
     val error: String? = null,
-    val playlists: List<PlaylistBundle> = emptyList()
+    val playlists: List<PlaylistBundle> = emptyList(),
+    val groups: List<SubscriptionGroupBundle> = emptyList()
 ) {
     fun contains(id: String, kind: SavedKind): Boolean = saved.any { it.video.id == id && it.kind == kind.name }
     fun subscribed(id: String): Boolean = subscriptions.any { it.id == id }

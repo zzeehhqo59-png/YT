@@ -1,4 +1,4 @@
-package io.github.zzeehhqo59.yt.feature.home
+package io.github.zzeehhqo59.yt.core.cache
 
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import java.io.*
@@ -7,8 +7,9 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /** Disposable metadata only; never store stream URLs, continuation tokens, or library data. */
-class HomeFeedCache(private val directory: File, private val clock: () -> Long = System::currentTimeMillis) {
-    internal data class Snapshot(val items: List<VideoSummary>, val savedAt: Long)
+class FeedCache(private val directory: File, private val budget: () -> Long = { CacheBudget.MIB },
+                private val maxEntries: Int = 6, private val clock: () -> Long = System::currentTimeMillis) {
+    data class Snapshot(val items: List<VideoSummary>, val savedAt: Long)
 
     private fun file(key: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
@@ -17,7 +18,7 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
     }
 
     @Synchronized
-    internal fun read(key: String): Snapshot? {
+    fun read(key: String): Snapshot? {
         val target = file(key)
         if (!target.exists()) return null
         try {
@@ -25,7 +26,7 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
             DataInputStream(BufferedInputStream(target.inputStream())).use { input ->
                 if (input.readInt() != MAGIC) throw IOException("Invalid cache version")
                 val saved = input.readLong()
-                if (saved <= 0L || saved > clock() || clock() - saved > TTL_MS) {
+                if (!CachePolicy.valid(saved, clock())) {
                     target.delete()
                     return null
                 }
@@ -34,6 +35,7 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
                 val items = List(count) { input.video() }
                 if (input.read() != -1 || items.distinctBy { it.id }.size != count)
                     throw IOException("Invalid cache contents")
+                target.setLastModified(clock()) // LRU, independent of savedAt used for TTL.
                 return Snapshot(items, saved)
             }
         } catch (failure: Exception) {
@@ -43,12 +45,14 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
     }
 
     @Synchronized
-    internal fun write(key: String, items: List<VideoSummary>) {
+    fun write(key: String, items: List<VideoSummary>) {
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Cache directory")
         // Recover temporary files left by process death; this directory is dedicated to this cache.
         directory.listFiles()?.filter { it.isFile && it.name.endsWith(".tmp") }?.forEach {
             if (!it.delete()) throw IOException("Cache temporary cleanup")
         }
+        val limit = minOf(MAX_BYTES.toLong(), budget().coerceAtLeast(0)).toInt()
+        if (limit < 16) { prune(); return }
         val target = file(key)
         val rows = mutableListOf<ByteArray>()
         var size = 16
@@ -57,7 +61,7 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
             val buffer = ByteArrayOutputStream()
             DataOutputStream(buffer).use { it.video(video) }
             val bytes = buffer.toByteArray()
-            if (size + bytes.size > MAX_BYTES) break
+            if (size + bytes.size > limit) break
             rows += bytes
             size += bytes.size
         }
@@ -83,20 +87,36 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
         } finally { temp.delete() }
     }
 
-    private fun prune() {
+    @Synchronized
+    fun prune() {
+        if (!directory.exists()) return
         val files = directory.listFiles() ?: throw IOException("Cache listing")
         val now = clock()
+        files.filter { it.isFile && it.name.endsWith(".tmp") }.forEach { it.delete() }
         val valid = files.filter { it.isFile && it.name.endsWith(".feed") }.filter {
-            val expired = it.lastModified() > now || now - it.lastModified() > TTL_MS
+            val expired = !runCatching {
+                it.length() in 16L..MAX_BYTES.toLong() && DataInputStream(BufferedInputStream(it.inputStream())).use { input ->
+                    input.readInt() == MAGIC && CachePolicy.valid(input.readLong(), now) && input.readInt() in 1..MAX_ITEMS
+                }
+            }.getOrDefault(false)
             if (expired && !it.delete()) throw IOException("Cache expiry cleanup")
             !expired
         }
-        valid.sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.name })
-            .drop(MAX_ENTRIES).forEach { if (!it.delete()) throw IOException("Cache eviction") }
+        val ordered = valid.sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.name })
+        val keep = ordered.take(maxEntries.coerceAtLeast(0))
+        ordered.drop(keep.size).forEach { if (!it.delete()) throw IOException("Cache eviction") }
+        val cap = minOf(CacheBudget.MIB, budget().coerceAtLeast(0))
+        var used = keep.sumOf { it.length() }
+        if (used > cap) for (file in keep.asReversed()) {
+            if (used <= CachePolicy.trimTarget(cap)) break
+            val size = file.length()
+            if (!file.delete()) throw IOException("Cache eviction")
+            used -= size
+        }
     }
 
     @Synchronized
-    internal fun clear() {
+    fun clear() {
         if (!directory.exists()) return
         val files = directory.listFiles() ?: throw IOException("Cache listing")
         var failed = false
@@ -116,13 +136,14 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
         nullable(v.publishedLabel, 256)
         nullable(v.channelUrl, 2048)
         nullable(v.channelAvatarUrl, 2048)
+        number(v.publishedAtMillis)
     }
 
     private fun DataInputStream.video(): VideoSummary {
         val id = readUTF()
         if (!ID.matches(id)) throw IOException("Invalid video ID")
         return VideoSummary(id, readUTF(), readUTF(), nullable(), number(), number(),
-            readBoolean(), nullable(), nullable(), nullable())
+            readBoolean(), nullable(), nullable(), nullable(), number())
     }
 
     private fun DataOutputStream.nullable(value: String?, limit: Int) {
@@ -135,11 +156,11 @@ class HomeFeedCache(private val directory: File, private val clock: () -> Long =
     private fun DataInputStream.number(): Long? = readLong().takeIf { it >= 0L }
 
     companion object {
-        private const val MAGIC = 0x59544601
-        internal const val MAX_BYTES = 512 * 1024
-        internal const val MAX_ITEMS = 120
-        internal const val MAX_ENTRIES = 12
-        internal const val TTL_MS = 7L * 24 * 60 * 60 * 1000
+        private const val MAGIC = 0x59544602
+        const val MAX_BYTES = 256 * 1024
+        const val MAX_ITEMS = 50
+        const val MAX_ENTRIES = 6
+        const val TTL_MS = CachePolicy.TTL_MS
         private val ID = Regex("[A-Za-z0-9_-]{11}")
     }
 }

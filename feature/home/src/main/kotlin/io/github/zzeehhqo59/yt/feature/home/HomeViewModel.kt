@@ -2,6 +2,7 @@ package io.github.zzeehhqo59.yt.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.zzeehhqo59.yt.core.cache.FeedCache
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
 import io.github.zzeehhqo59.yt.core.diagnostics.ErrorCode
 import io.github.zzeehhqo59.yt.core.diagnostics.Operation
@@ -14,7 +15,7 @@ import kotlinx.coroutines.launch
 enum class FeedCacheClearState { IDLE, CLEARING, CLEARED, FAILED }
 
 class HomeViewModel(extractor: VideoExtractor, private val diagnostics: DiagnosticStore,
-                    disk: HomeFeedCache) : ViewModel() {
+                    disk: FeedCache) : ViewModel() {
     private val feed = FeedController(viewModelScope, diagnostics, Operation.HOME_FEED, disk) { query, token ->
         extractor.search(query, token)
     }
@@ -22,6 +23,7 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     val cacheClear = mutableClear.asStateFlow()
     val state = feed.state
     fun select(topic: BrowseTopic, thai: Boolean) = feed.open(topic.query(thai))
+    fun trimMemory() = feed.trimMemory()
     fun refresh() = feed.refresh()
     fun more() = feed.more()
     fun retry() = feed.retry()

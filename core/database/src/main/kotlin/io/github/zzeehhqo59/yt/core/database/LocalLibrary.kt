@@ -21,6 +21,7 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     private val database = YtDatabase.open(context)
     private val dao = database.library()
     private val playlistStore = PlaylistStore(database)
+    private val groupStore = SubscriptionGroupStore(database)
     private val backups = BackupTransactions(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requests = Channel<suspend () -> Unit>(64)
@@ -44,7 +45,8 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
                 try {
                     combine(dao.history(), dao.saved(), dao.subscriptions(), dao.searches(), database.playlists().observe()) { h, s, c, q, p ->
                         LibrarySnapshot(true, h, s, c, q, playlists = p)
-                    }.collect { raw.value = it }
+                    }.combine(database.groups().observe()) { snapshot, groups -> snapshot.copy(groups = groups) }
+                        .collect { raw.value = it }
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { raw.value = raw.value.copy(loaded = false, error = report()) }
             }
@@ -110,9 +112,11 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
 
     fun setSubscription(channel: ChannelSummary, url: String, enabled: Boolean) = write {
         if (enabled) dao.saveSubscription(SubscriptionRow.from(channel, url, System.currentTimeMillis()))
-        else dao.removeSubscription(channel.id)
+        else groupStore.unsubscribe(channel.id)
     }
-    fun unsubscribe(id: String) = write { dao.removeSubscription(id) }
+    fun unsubscribe(id: String) = write { groupStore.unsubscribe(id) }
+    fun saveGroup(id: String?, name: String, channelIds: Set<String>) = write { groupStore.save(id, name, channelIds) }
+    fun deleteGroup(id: String) = write { groupStore.delete(id) }
 
     fun recordSearch(input: String) {
         val query = input.trim().take(300)

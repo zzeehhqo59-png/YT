@@ -18,3 +18,15 @@ internal val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("CREATE INDEX IF NOT EXISTS index_playlist_videos_playlistId_position ON playlist_videos(playlistId, position)")
     }
 }
+
+internal val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS subscription_groups (
+            id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS subscription_group_members (
+            groupId TEXT NOT NULL, channelId TEXT NOT NULL, PRIMARY KEY(groupId, channelId),
+            FOREIGN KEY(groupId) REFERENCES subscription_groups(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+            FOREIGN KEY(channelId) REFERENCES subscriptions(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_subscription_group_members_channelId ON subscription_group_members(channelId)")
+    }
+}

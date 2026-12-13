@@ -4,6 +4,7 @@ import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStore
 import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import io.github.zzeehhqo59.yt.core.model.VideoPage
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.cache.FeedCache
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -19,7 +20,7 @@ class FeedControllerCacheTest {
     private val fresh = VideoSummary("00000000002", "Fresh", "Channel", null, 30)
 
     @Test fun diskAppearsBeforeNetworkAndSurvivesFailure() = runBlocking {
-        val disk = HomeFeedCache(folder.newFolder())
+        val disk = FeedCache(folder.newFolder())
         disk.write("home", listOf(old))
         val response = CompletableDeferred<VideoPage>()
         val feed = FeedController(this, DiagnosticStore(), Operation.HOME_FEED, disk) { _, token ->
@@ -41,7 +42,7 @@ class FeedControllerCacheTest {
     }
 
     @Test fun onlineRefreshReplacesDiskPresentationAndRenewsToken() = runBlocking {
-        val disk = HomeFeedCache(folder.newFolder())
+        val disk = FeedCache(folder.newFolder())
         disk.write("home", listOf(old))
         val response = CompletableDeferred<VideoPage>()
         val feed = FeedController(this, DiagnosticStore(), Operation.HOME_FEED, disk) { _, token ->
@@ -59,7 +60,7 @@ class FeedControllerCacheTest {
     }
 
     @Test fun clearDuringRequestDoesNotRepopulateCache() = runBlocking {
-        val disk = HomeFeedCache(folder.newFolder())
+        val disk = FeedCache(folder.newFolder())
         disk.write("home", listOf(old))
         val response = CompletableDeferred<VideoPage>()
         val entered = CompletableDeferred<Unit>()

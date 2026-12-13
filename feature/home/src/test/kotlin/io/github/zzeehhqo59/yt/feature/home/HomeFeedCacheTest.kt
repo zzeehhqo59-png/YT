@@ -1,6 +1,7 @@
 package io.github.zzeehhqo59.yt.feature.home
 
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.cache.FeedCache
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -15,8 +16,8 @@ class HomeFeedCacheTest {
 
     @Test fun roundTripAcrossInstancesAndTopics() {
         val dir = folder.newFolder()
-        HomeFeedCache(dir) { now }.write("ไทย", listOf(video(1), video(2), video(1)))
-        val reopened = HomeFeedCache(dir) { now }
+        FeedCache(dir) { now }.write("ไทย", listOf(video(1), video(2), video(1)))
+        val reopened = FeedCache(dir) { now }
         assertEquals(listOf(video(1), video(2)), reopened.read("ไทย")?.items)
         assertNull(reopened.read("English"))
         reopened.write("English", listOf(video(3)))
@@ -25,16 +26,16 @@ class HomeFeedCacheTest {
 
     @Test fun expiredEntryNotShown() {
         val dir = folder.newFolder()
-        val cache = HomeFeedCache(dir) { now }
+        val cache = FeedCache(dir) { now }
         cache.write("home", listOf(video(1)))
-        now += HomeFeedCache.TTL_MS + 1
+        now += FeedCache.TTL_MS + 1
         assertNull(cache.read("home"))
         assertTrue(dir.listFiles().orEmpty().isEmpty())
     }
 
     @Test fun corruptFileRejectedAndRemoved() {
         val dir = folder.newFolder()
-        val cache = HomeFeedCache(dir) { now }
+        val cache = FeedCache(dir) { now }
         cache.write("home", listOf(video(1)))
         dir.listFiles()!!.single().writeBytes(byteArrayOf(1, 2, 3))
         assertTrue(runCatching { cache.read("home") }.isFailure)
@@ -43,12 +44,12 @@ class HomeFeedCacheTest {
 
     @Test fun boundedRowsBytesAndEntryCount() {
         val dir = folder.newFolder()
-        val cache = HomeFeedCache(dir) { now }
+        val cache = FeedCache(dir) { now }
         cache.write("home", (1..300).map(::video))
-        assertEquals(HomeFeedCache.MAX_ITEMS, cache.read("home")?.items?.size)
+        assertEquals(FeedCache.MAX_ITEMS, cache.read("home")?.items?.size)
         for (i in 1..20) { now++; cache.write("topic$i", listOf(video(i))) }
-        assertTrue(dir.listFiles()!!.size <= HomeFeedCache.MAX_ENTRIES)
-        assertTrue(dir.listFiles()!!.all { it.length() <= HomeFeedCache.MAX_BYTES })
+        assertTrue(dir.listFiles()!!.size <= FeedCache.MAX_ENTRIES)
+        assertTrue(dir.listFiles()!!.all { it.length() <= FeedCache.MAX_BYTES })
         assertNull(cache.read("home"))
         assertNotNull(cache.read("topic20"))
     }
@@ -56,7 +57,7 @@ class HomeFeedCacheTest {
     @Test fun clearOnlyOwnDirectoryAndReplaceSnapshot() {
         val dir = folder.newFolder()
         val other = folder.newFile("library.json").apply { writeText("keep") }
-        val cache = HomeFeedCache(dir) { now }
+        val cache = FeedCache(dir) { now }
         cache.write("home", listOf(video(1)))
         cache.write("home", listOf(video(2)))
         assertEquals(listOf(video(2)), cache.read("home")?.items)
@@ -67,7 +68,7 @@ class HomeFeedCacheTest {
 
     @Test fun largeMetadataCannotExceedFileBudget() {
         val dir = folder.newFolder()
-        val cache = HomeFeedCache(dir) { now }
+        val cache = FeedCache(dir) { now }
         cache.write("large", (1..120).map {
             video(it).copy(title = "ก".repeat(5000), thumbnailUrl = "x".repeat(10000),
                 channelAvatarUrl = "ก".repeat(2048), channelUrl = "ก".repeat(2048))
@@ -75,6 +76,6 @@ class HomeFeedCacheTest {
         val result = cache.read("large")!!
         assertTrue(result.items.isNotEmpty())
         assertTrue(result.items.all { it.title.length <= 1024 && it.thumbnailUrl == null })
-        assertTrue(dir.listFiles()!!.single().length() <= HomeFeedCache.MAX_BYTES)
+        assertTrue(dir.listFiles()!!.single().length() <= FeedCache.MAX_BYTES)
     }
 }

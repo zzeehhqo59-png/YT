@@ -18,7 +18,8 @@ internal class VideoMapper(private val service: StreamingService) {
                     viewCount = item.viewCount.takeIf { it >= 0 },
                     isShort = item.isShortFormContent,
                     publishedLabel = item.textualUploadDate,
-                    channelUrl = item.uploaderUrl, channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url
+                    channelUrl = item.uploaderUrl, channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url,
+                    publishedAtMillis = item.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli()
                 )
             } catch (_: org.schabi.newpipe.extractor.exceptions.ParsingException) {
                 null
