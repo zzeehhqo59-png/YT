@@ -55,7 +55,9 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                       subscriptions: SubscriptionFeedViewModel,
                       library: LocalLibrary, watch: WatchViewModel, playback: WatchState,
                       onWindowMode: (PlaybackPresentation) -> Unit, recommendations: RecommendationStore,
-                      shorts: ShortsFeedViewModel) {
+                      shorts: ShortsFeedViewModel, inPip: Boolean = false,
+                      pipSupported: Boolean = false, onPip: () -> Unit = {}) {
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
     var commentsVideo by rememberSaveable { mutableStateOf<String?>(null) }
     val commentsVm: CommentsViewModel = viewModel(factory = remember { CommentsViewModel.factory(AppGraph.extractor, AppGraph.diagnostics) })
     LaunchedEffect(playback.activeId) { if (commentsVideo != playback.activeId) commentsVideo = null }
@@ -190,6 +192,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         }
     }
     fun openVideo(video: VideoSummary) {
+        queueOpen = false
         watch.open(video.id)
         if (mode != PlaybackPresentation.FULLSCREEN) presentation = PlaybackPresentation.WATCH.name
     }
@@ -265,6 +268,11 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     BackHandler(mode != PlaybackPresentation.MINI || channelUrl != null || searchOpen ||
         playlistsOpen || libraryOpen != null || diagnosticsOpen || settingsOpen || downloadsOpen) { back() }
 
+    if (inPip) {
+        PipPlayer(watch.player)
+        return
+    }
+
     if (mode != PlaybackPresentation.MINI) {
         holder.SaveableStateProvider("watch") {
         WatchScreen(playback.copy(related = visible(playback.related)), watch.player, mode == PlaybackPresentation.FULLSCREEN,
@@ -273,10 +281,15 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
             onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
             onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds,
-            onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag, onComments = { commentsVideo = playback.activeId }) { video ->
-            WatchActions(video, local, library, download = { downloadAll(listOf(video)) })
+            onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag, onComments = { commentsVideo = playback.activeId },
+            onPip = if (pipSupported) onPip else null, onQueueAdd = watch::addToQueue) { video ->
+            WatchActions(video, local, library, download = { downloadAll(listOf(video)) },
+                queue = { queueOpen = true }, audioOnly = playback.audioOnly,
+                audioAvailable = playback.audioOnlyAvailable && playback.phase == io.github.zzeehhqo59.yt.feature.watch.WatchPhase.READY,
+                toggleAudio = { watch.selectAudioOnly(!playback.audioOnly) })
         }
         }
+        if (queueOpen) PlaybackQueueSheet(watch) { queueOpen = false }
         commentsVideo?.takeIf { it == playback.activeId && mode == PlaybackPresentation.WATCH }?.let { id ->
             CommentsSheet(id, commentsVm) { commentsVideo = null }
         }
@@ -300,7 +313,9 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var blockTarget by remember { mutableStateOf<VideoSummary?>(null) }
     CompositionLocalProvider(LocalVideoCardActions provides { video ->
         val saved = local.contains(video.id, SavedKind.WATCH_LATER)
-        val basic = listOf(VideoCardAction(if (thai) "ดาวน์โหลด" else "Download", !video.membersOnly) { downloadAll(listOf(video)) },
+        val basic = listOf(VideoCardAction(if (thai) "เล่นถัดไป" else "Play next", !video.membersOnly && !watch.isShortSession) { watch.addToQueue(video, true) },
+            VideoCardAction(if (thai) "เพิ่มเข้าคิว" else "Add to queue", !video.membersOnly && !watch.isShortSession) { watch.addToQueue(video) },
+            VideoCardAction(if (thai) "ดาวน์โหลด" else "Download", !video.membersOnly) { downloadAll(listOf(video)) },
             VideoCardAction(saveLabel, local.loaded) { pickerVideo = video },
             VideoCardAction(if (saved) "$removeLabel · $laterLabel" else laterLabel, local.loaded) {
                 library.setSaved(video, SavedKind.WATCH_LATER, !saved)
@@ -488,6 +503,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             }
                             SettingsSection(if (thai) "วิดีโอและเสียง" else "Video and audio")
                             SettingsGroup("playback", stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
+                                AdvancedPlaybackControls(watch, pipSupported)
                                 PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
                             }
                             SettingsGroup("captions", stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
