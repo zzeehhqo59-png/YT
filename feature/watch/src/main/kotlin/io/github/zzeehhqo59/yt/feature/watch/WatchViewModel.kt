@@ -301,7 +301,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private fun restartTracks(option: PlaybackOption) {
         history.save(mutable.value.video)
         val position = if (controller.seekable) controller.position else resumePosition
-        val play = player.playWhenReady || pendingPlay
+        val play = player.playWhenReady
         refreshed = false
         adaptiveFallback = false
         prepare(option, position, play)
