@@ -28,6 +28,9 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.CommentsProvider
 import io.github.zzeehhqo59.yt.core.model.CommentPage
 import io.github.zzeehhqo59.yt.core.model.VideoComment
 import org.schabi.newpipe.extractor.stream.Description
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import io.github.zzeehhqo59.yt.core.model.ChannelPlaylist
+import io.github.zzeehhqo59.yt.core.model.ChannelPlaylistPage
 
 class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor, ChannelProvider, ShortsProvider, CommentsProvider {
     private val pages = PageRegistry()
@@ -82,6 +85,27 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
             listPage("live:" + channelId, extractor, continuation)
         }
         else -> VideoPage(emptyList(), null)
+    }
+
+    override suspend fun playlists(channelId: String, continuation: String?): ChannelPlaylistPage = runProvider {
+        val scope = "channel-playlists:$channelId"
+        val extractor = service.getChannelTabExtractorFromId(channelId, "playlists")
+        val page = if (continuation == null) {
+            extractor.fetchPage()
+            extractor.initialPage
+        } else extractor.getPage(pages.resolve(scope, continuation))
+        val rows = page.items.filterIsInstance<PlaylistInfoItem>().mapNotNull { item ->
+            val id = try { service.playlistLHFactory.getId(item.url) }
+                catch (_: org.schabi.newpipe.extractor.exceptions.ParsingException) { return@mapNotNull null }
+            ChannelPlaylist(id, item.name, item.url, item.thumbnails.lastOrNull()?.url, item.streamCount.takeIf { it >= 0 })
+        }.distinctBy { it.id }
+        if (rows.isEmpty() && page.errors.isNotEmpty()) throw ExtractionFailure(FailureKind.PROVIDER)
+        ChannelPlaylistPage(rows, pages.issue(scope, page.nextPage))
+    }
+
+    override suspend fun playlistVideos(playlistUrl: String, continuation: String?): VideoPage = runProvider {
+        val extractor = service.getPlaylistExtractor(playlistUrl)
+        listPage("playlist:" + service.playlistLHFactory.getId(playlistUrl), extractor, continuation)
     }
 
     override suspend fun uploads(channelId: String, continuation: String?): VideoPage =
