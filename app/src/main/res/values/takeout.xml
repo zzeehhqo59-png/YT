@@ -10,4 +10,8 @@
     <string name="takeout_imported">Takeout data merged into your local library.</string>
     <string name="takeout_index_only">This archive contains only the index (archive_browser.html). Select the other Takeout ZIP parts or actual data files.</string>
     <string name="takeout_failures">Unreadable data files: %1$d · Unreadable archives: %2$d. Supported data from other files is kept.</string>
+    <string name="takeout_auto_help">Select your Takeout files. Supported data is imported automatically; other files are skipped. Existing data is preserved.</string>
+    <string name="takeout_auto_busy">Importing supported data…</string>
+    <string name="takeout_auto_done">Import complete: %1$d new records added.</string>
+    <string name="takeout_auto_existing">No new records. Supported data is already in your library.</string>
 </resources>
