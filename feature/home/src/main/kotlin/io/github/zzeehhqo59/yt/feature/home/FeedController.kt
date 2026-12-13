@@ -53,6 +53,7 @@ internal class FeedController(
 
     private fun fresh(cached: Cache) = System.nanoTime() - cached.timestamp <= CachePolicy.FRESH_MS * 1_000_000L
     fun refresh() = load(false)
+    fun refreshIfIdle() { if (!mutable.value.loading && !mutable.value.loadingMore) refresh() }
     fun more() {
         val s = mutable.value
         if (s.loading || s.loadingMore || s.next == null) return
@@ -123,7 +124,7 @@ internal class FeedController(
         }
     }
 
-    fun trimMemory() { cache.clear() }
+    fun trimMemory() { val active = key?.let { cache[it] }; cache.clear(); if (active != null) key?.let { cache[it] = active } }
 
     fun clear() { job?.cancel(); key = null; mutable.value = FeedState(); failedMore = false }
 

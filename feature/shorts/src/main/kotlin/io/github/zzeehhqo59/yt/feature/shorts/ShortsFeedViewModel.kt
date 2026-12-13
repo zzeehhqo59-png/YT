@@ -62,7 +62,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
     }
 
     fun refresh() { reset(); if (active) more() }
-    fun trimMemory() { if (!active) reset() }
+    fun trimMemory() { /* Keep the bounded feed and cursor while navigating or using a file picker. */ }
 
     private fun reset() {
         job?.cancel()
@@ -85,9 +85,10 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
             var failure: Exception? = null
             try {
                 val prefs = recommendations.state.filterNotNull().first()
-                val local = library.state.value
-                val fixed = if (thai) listOf("shorts ไทย", "shorts ทำอาหาร", "shorts ท่องเที่ยว", "shorts สัตว์")
-                    else listOf("shorts", "shorts cooking", "shorts travel", "shorts animals")
+                val local = library.state.first { it.loaded || it.error != null }
+                val excluded = library.state.value.history.mapTo(hashSetOf()) { it.video.id }.apply { addAll(recommendations.exposedShortIds()) }
+                val fixed = if (thai) listOf("shorts ไทย", "shorts ทำอาหาร", "shorts ท่องเที่ยว", "shorts สัตว์", "shorts เกม", "shorts วิทยาศาสตร์", "shorts ตลก", "shorts ดนตรี")
+                    else listOf("shorts", "shorts cooking", "shorts travel", "shorts animals", "shorts gaming", "shorts science", "shorts comedy", "shorts music")
                 val personal = if (prefs.enabled && local.loaded) local.searches.filter { it.searchedAt > prefs.resetAt }
                     .take(3).map { it.query.take(80) + " shorts" } else emptyList()
                 val queries = (fixed + personal).distinct()
@@ -98,7 +99,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     val perChannel = candidates.values.groupingBy { it.channelName.trim().lowercase() }.eachCount().toMutableMap()
                     for (video in items) {
                         if (candidates.size >= 80) break
-                        if (!video.isShort || !prefs.allows(video) || video.id in seenIds || video.id in candidates) continue
+                        if (!video.isShort || !prefs.allows(video) || video.id in excluded || video.id in seenIds || video.id in candidates) continue
                         val key = video.channelName.trim().lowercase()
                         if (key.isNotBlank() && (perChannel[key] ?: 0) >= 4) continue
                         candidates[video.id] = video
@@ -125,6 +126,18 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     collect(page.items)
                     discover(page.items)
                 }
+                // If the first source only returns previously seen clips, try distinct sources before declaring an empty page.
+                for (offset in 1..3) {
+                    if (!proceed || candidates.size >= 12 || offset >= queries.size) break
+                    val alternate = queries[Math.floorMod(turn + offset, queries.size)]
+                    proceed = request {
+                        val page = extractor.search(alternate, cursors[alternate])
+                        currentCoroutineContext().ensureActive()
+                        cursors[alternate] = page.continuation
+                        collect(page.items)
+                        discover(page.items)
+                    }
+                }
                 val subscribed = if (prefs.enabled) local.subscriptions.filter { it.subscribedAt > prefs.resetAt }
                     .filter { prefs.allows(VideoSummary("", "", it.name, null, null, channelUrl = it.url)) }
                     .map { it.id }.filter { it !in seenChannels }.take(2) else emptyList()
@@ -148,7 +161,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val latest = recommendations.state.value ?: prefs
                 val existing = mutable.value.items.filter(latest::allows)
                 val ranked = withContext(Dispatchers.Default) {
-                    ShortsRanker.rank(candidates.values.toList(), local, latest, System.currentTimeMillis(), existing)
+                    ShortsRanker.rank(candidates.values.filterNot { it.id in excluded }, library.state.value, latest, System.currentTimeMillis(), existing)
                 }
                 currentCoroutineContext().ensureActive()
                 val merged = (existing + ranked).distinctBy { it.id }.take(MAX_ITEMS)

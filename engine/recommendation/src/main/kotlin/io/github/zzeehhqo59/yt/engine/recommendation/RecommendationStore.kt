@@ -23,6 +23,8 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
     private val blocked = stringSetPreferencesKey("blocked_channels")
     private val watch = stringSetPreferencesKey("watch_evidence")
     private val shorts = stringSetPreferencesKey("shorts_evidence")
+    private val exposedShorts = stringSetPreferencesKey("shorts_exposed_v1")
+    private val sessionExposed = MutableStateFlow<Set<String>>(emptySet())
     private val mutable = MutableStateFlow<RecommendationSettings?>(null)
     val state = mutable.asStateFlow()
     private val failure = MutableStateFlow(false)
@@ -99,6 +101,32 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
             }
         }
     }
+
+    /** Exposure tracking is independent of personalization. Persist recent settled clips. */
+    fun markShortExposed(id: String) {
+        if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
+        sessionExposed.update { (it + id).takeLastIds(4000) }
+        val at = System.currentTimeMillis()
+        submit {
+            data.edit { p ->
+                val rows = p[exposedShorts].orEmpty().mapNotNull { row ->
+                    val key = row.substringBefore('|')
+                    val time = row.substringAfter('|', "").toLongOrNull()
+                    if (key.matches(Regex("[A-Za-z0-9_-]{11}")) && time != null) key to time else null
+                }.toMap().toMutableMap()
+                rows[id] = at
+                p[exposedShorts] = rows.entries.sortedByDescending { it.value }.take(4000)
+                    .map { "${it.key}|${it.value}" }.toSet()
+            }
+        }
+    }
+
+    suspend fun exposedShortIds(): Set<String> {
+        val persisted = try { data.data.first()[exposedShorts].orEmpty() }
+            catch (_: IOException) { emptySet() }
+        return persisted.mapTo(hashSetOf()) { it.substringBefore('|') } + sessionExposed.value
+    }
+    private fun Set<String>.takeLastIds(limit: Int) = toList().takeLast(limit).toSet()
 
     /** Small bounded per-video evidence; no stream URLs, no upload. */
     fun recordWatch(id: String, deltaMs: Long, durationMs: Long, at: Long) {

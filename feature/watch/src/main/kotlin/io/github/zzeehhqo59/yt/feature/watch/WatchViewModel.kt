@@ -191,6 +191,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             if (previous != null && chosen != null)
                 recommendations.recordShortVisit(previous, chosen, System.currentTimeMillis())
         }
+        recommendations.markShortExposed(video.id)
         prefetch.retain(video.id)
         startVideo(video.id, video)
     }

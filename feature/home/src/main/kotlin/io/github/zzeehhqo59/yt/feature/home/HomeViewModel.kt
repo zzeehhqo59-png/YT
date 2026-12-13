@@ -23,13 +23,20 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     private var selected: Pair<BrowseTopic, Boolean>? = null
     private var activeKey: String? = null
     private var policy: Pair<Boolean, Long>? = null
+    private val discoveryQueries = mutableMapOf<String, String>()
+    private var turn = (System.currentTimeMillis() / 60_000L % 8).toInt()
+    private var signalsDirty = false
     private val feed = FeedController(viewModelScope, diagnostics, Operation.HOME_FEED, disk,
         persist = { !it.startsWith(PERSONAL) },
         diskReadKey = { key -> if (key.startsWith(PERSONAL)) BrowseTopic.DISCOVER.query(key.endsWith(":th")) else key }) { key, token ->
         val preferences = recommendations.state.value ?: RecommendationSettings(enabled = false)
         if (key.startsWith(PERSONAL)) {
             val thai = key.endsWith(":th")
-            engine.home(BrowseTopic.DISCOVER.query(thai), BrowseTopic.TRAVEL.query(thai), token,
+            val choices = if (thai) listOf("คลิปใหม่วันนี้", "เทคโนโลยี วิทยาศาสตร์", "เที่ยวไทย อาหาร", "เกม ดนตรี", "สารคดี เรื่องน่ารู้", "ข่าวบันเทิง", "สัตว์ ธรรมชาติ", "งานอดิเรก ไลฟ์สไตล์")
+                else listOf("new videos today", "science technology", "travel food", "gaming music", "documentary discoveries", "entertainment", "animals nature", "hobbies lifestyle")
+            val query = if (token == null) choices[Math.floorMod(turn++, choices.size)].also { discoveryQueries[key] = it }
+                else discoveryQueries[key] ?: BrowseTopic.DISCOVER.query(thai)
+            engine.home(query, BrowseTopic.TRAVEL.query(thai), token,
                 library.state.value, preferences) { publicPage ->
                 // Cache only the anonymous discovery snapshot, never the personalized ordering.
                 try {
@@ -68,18 +75,31 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
                     selected?.let { (topic, thai) -> open(topic, thai) }
                 }
         }
+        viewModelScope.launch {
+            library.state.filter { it.loaded }.map { snapshot ->
+                listOf(snapshot.history.take(20).map { it.video.id }, snapshot.saved.take(20).map { it.video.id to it.kind },
+                    snapshot.subscriptions.map { it.id }, snapshot.searches.take(10).map { it.query })
+            }.distinctUntilChanged().drop(1).collect { signalsDirty = true }
+        }
     }
 
     fun select(topic: BrowseTopic, thai: Boolean) {
+        val same = selected == (topic to thai)
+        val before = activeKey
         selected = topic to thai
         open(topic, thai)
+        // Update on return to Home, never reset the scrolling list on every history checkpoint.
+        if (topic == BrowseTopic.DISCOVER && signalsDirty && same && before == activeKey) {
+            signalsDirty = false
+            feed.refreshIfIdle()
+        }
     }
 
     private fun open(topic: BrowseTopic, thai: Boolean) {
         val p = recommendations.state.value ?: return
         if (!library.state.value.loaded && library.state.value.error == null) return
-        val key = if (topic == BrowseTopic.DISCOVER && p.enabled && hasLibrarySignals(library.state.value, p.resetAt))
-            PERSONAL + p.resetAt + if (thai) ":th" else ":en"
+        val key = if (topic == BrowseTopic.DISCOVER)
+            PERSONAL + p.resetAt + ":" + p.enabled + if (thai) ":th" else ":en"
         else topic.query(thai)
         activeKey = key
         feed.open(key)
@@ -91,6 +111,7 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
             snapshot.playlists.any { p -> p.videos.any { it.addedAt > cutoff } })
 
     fun refresh() {
+        signalsDirty = false
         val before = activeKey
         selected?.let { open(it.first, it.second) }
         if (before != null && before == activeKey) feed.refresh()

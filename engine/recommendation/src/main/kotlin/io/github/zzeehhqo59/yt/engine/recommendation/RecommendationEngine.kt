@@ -12,6 +12,7 @@ class RecommendationEngine(private val extractor: VideoExtractor,
                            private val diagnostics: DiagnosticStore,
                            private val clock: () -> Long = System::currentTimeMillis) {
     private var generation = 0
+    private var previousHomeIds = emptySet<String>()
     suspend fun home(query: String, explore: String, continuation: String?, library: LibrarySnapshot,
                      settings: RecommendationSettings,
                      onDiscovery: suspend (VideoPage) -> Unit = {}): VideoPage {
@@ -20,7 +21,10 @@ class RecommendationEngine(private val extractor: VideoExtractor,
         if (!settings.enabled || !profile.hasSignals) {
             val page = extractor.search(query, continuation)
             if (continuation == null) onDiscovery(page)
-            return VideoPage(page.items.filter(settings::allows), page.continuation)
+            val allowed = page.items.filter(settings::allows)
+            val ordered = if (continuation == null) allowed.sortedBy { it.id in previousHomeIds } else allowed
+            if (continuation == null) previousHomeIds = ordered.take(40).mapTo(hashSetOf()) { it.id }
+            return VideoPage(ordered, page.continuation)
         }
         if (continuation != null) {
             val page = extractor.search(query, continuation)
@@ -35,6 +39,7 @@ class RecommendationEngine(private val extractor: VideoExtractor,
         onDiscovery(base)
         val pools = linkedMapOf(CandidateSource.DISCOVERY to base.items)
         val rotate = generation++
+        val recentIds = previousHomeIds
         suspend fun add(source: CandidateSource, fetch: suspend () -> VideoPage): Boolean {
             return try {
                 val page = fetch()
@@ -61,14 +66,17 @@ class RecommendationEngine(private val extractor: VideoExtractor,
         return withContext(Dispatchers.Default) {
             // Quotas are target pool proportions; redistribute unused slots among available sources.
             val selected = pools.flatMap { (source, items) ->
-                items.filter(settings::allows).take(source.quota).map { Candidate(it, source) }
+                items.filter(settings::allows).sortedBy { it.id in recentIds }.take(source.quota).map { Candidate(it, source) }
             }.distinctBy { it.video.id }.toMutableList()
             val ids = selected.mapTo(hashSetOf()) { it.video.id }
             pools.forEach { (source, items) ->
                 items.asSequence().filter(settings::allows).filter { ids.add(it.id) }.take((40 - selected.size).coerceAtLeast(0))
                     .forEach { selected.add(Candidate(it, source)) }
             }
-            VideoPage(HomeRanker.rank(selected, profile, settings, now), base.continuation)
+            val ranked = HomeRanker.rank(selected, profile, settings, now)
+            val ordered = ranked.sortedBy { it.id in recentIds }
+            previousHomeIds = ordered.mapTo(hashSetOf()) { it.id }
+            VideoPage(ordered, base.continuation)
         }
     }
 }

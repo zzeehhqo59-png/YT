@@ -32,7 +32,7 @@ internal object HomeRanker {
                 CandidateSource.SUBSCRIPTION -> 65.0
                 else -> 50.0
             }
-            val penalty = if (v.id in profile.disliked) 40.0 else if (v.id in profile.watched) 18.0 else 0.0
+            val penalty = if (v.id in profile.disliked) 40.0 else if (v.id in profile.watched) 35.0 else 0.0
             c to RecommendationFormula.home(interest, satisfaction, watch, channel, fresh, context, popularity, penalty)
         }.sortedWith(compareByDescending<Pair<Candidate, Double>> { it.second }.thenBy { it.first.video.id }).toMutableList()
         val output = mutableListOf<Candidate>()

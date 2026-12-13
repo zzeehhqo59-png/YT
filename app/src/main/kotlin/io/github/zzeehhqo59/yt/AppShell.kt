@@ -167,6 +167,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         playlistsOpen || libraryOpen != null || diagnosticsOpen || settingsOpen) { back() }
 
     if (mode != PlaybackPresentation.MINI) {
+        holder.SaveableStateProvider("watch") {
         WatchScreen(playback.copy(related = visible(playback.related)), watch.player, mode == PlaybackPresentation.FULLSCREEN,
             onClose = { presentation = mode.back().name },
             onFullscreen = { presentation = if (mode == PlaybackPresentation.FULLSCREEN)
@@ -175,6 +176,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds,
             onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag) { video ->
             WatchActions(video, local, library)
+        }
         }
         return
     }
