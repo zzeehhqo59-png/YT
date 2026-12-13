@@ -190,7 +190,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             mutable.update { it.copy(playRequested = playWhenReady && player.playbackState != Player.STATE_ENDED) }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            mutable.update { it.copy(playing = isPlaying) }
+            mutable.update { it.copy(playing = isPlaying, audioOnlyUnavailable = it.audioOnlyUnavailable && !isPlaying) }
             history.playingChanged(isPlaying, mutable.value.video)
             if (shortMode) shortVisit.playing(isPlaying)
             if (mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
@@ -599,7 +599,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 options = plan.options
                 directAudio = plan.audioTracks
                 val audioAvailable = !shortMode && PlaybackPolicy.audioAvailable(options, directAudio)
-                if (!audioAvailable && offlinePlan?.options?.firstOrNull()?.id != "offline-audio") audioMode = false
+                val missingAudio = audioMode && !audioAvailable && offlinePlan?.options?.firstOrNull()?.id != "offline-audio"
+                if (missingAudio) { audioMode = false; pendingPlay = false }
                 audioTracks = plan.audioTracks.takeIf { options.any { option -> option.kind == SourceKind.MERGED } }.orEmpty()
                 captions = plan.captions
                 val availableAudio = if (audioMode) directAudio else audioTracks
@@ -620,7 +621,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 mutable.update { it.copy(video = if (shortMode) plan.video.copy(isShort = true) else plan.video, related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) },
                     audioChoices = availableAudio.map { LanguageChoice(it.id, it.label, original = it.original) },
-                    audioOnly = audioMode, audioOnlyAvailable = audioAvailable,
+                    audioOnly = audioMode, audioOnlyAvailable = audioAvailable, audioOnlyUnavailable = missingAudio,
                     captionChoices = captions.map { LanguageChoice(it.id, it.label, automatic = it.automatic) },
                     selectedAudioId = selectedAudio?.id, selectedCaptionId = selectedCaption?.id, description = plan.description) }
                 val chosen = offlinePlan?.options?.firstOrNull() ?: QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback)
