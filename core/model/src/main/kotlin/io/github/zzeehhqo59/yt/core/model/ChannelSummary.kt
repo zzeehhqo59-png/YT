@@ -7,5 +7,9 @@ data class ChannelSummary(
     val bannerUrl: String?,
     val subscriberCount: Long?,
     val description: String?,
-    val hasVideos: Boolean
+    val hasVideos: Boolean,
+    val handle: String? = null,
+    val verified: Boolean? = null,
+    val canonicalUrl: String? = null,
+    val availableTabs: Set<String> = if (hasVideos) setOf("videos") else emptySet()
 )
