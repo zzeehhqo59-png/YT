@@ -22,6 +22,7 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
     private val hidden = stringSetPreferencesKey("hidden_videos")
     private val blocked = stringSetPreferencesKey("blocked_channels")
     private val watch = stringSetPreferencesKey("watch_evidence")
+    private val shorts = stringSetPreferencesKey("shorts_evidence")
     private val mutable = MutableStateFlow<RecommendationSettings?>(null)
     val state = mutable.asStateFlow()
     private val failure = MutableStateFlow(false)
@@ -43,7 +44,7 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                 diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_READ)
             }.collect { p ->
                 mutable.value = RecommendationSettings(p[enabled] ?: true, p[reset] ?: 0,
-                    p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()))
+                    p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()), decodeShorts(p[shorts].orEmpty()))
             }
         }
         scope.launch {
@@ -70,14 +71,14 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                 p[enabled] = value
                 // Do not retrospectively learn from activity during pause.
                 p[reset] = System.currentTimeMillis()
-                p.remove(watch)
+                p.remove(watch); p.remove(shorts)
             }
         }
     }
     fun resetLearning() = submit {
         data.edit { p ->
             p[reset] = System.currentTimeMillis()
-            p.remove(watch); p.remove(hidden); p.remove(blocked)
+            p.remove(watch); p.remove(shorts); p.remove(hidden); p.remove(blocked)
         }
     }
     fun hide(video: VideoSummary) = submit {
@@ -116,6 +117,33 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
             }
         }
     }
+
+    /** Only deliberate swipes after actual playback; one observation per visit, bounded. */
+    fun recordShortVisit(id: String, chosen: Boolean, at: Long) {
+        if (state.value?.enabled != true || !id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
+        submit {
+            data.edit { p ->
+                if (p[enabled] == false || at <= (p[reset] ?: 0)) return@edit
+                val rows = decodeShorts(p[shorts].orEmpty()).toMutableMap()
+                val old = rows[id]
+                rows[id] = ShortEvidence(((old?.chosen ?: 0) + if (chosen) 1 else 0).coerceAtMost(50),
+                    ((old?.skipped ?: 0) + if (chosen) 0 else 1).coerceAtMost(50), at)
+                p[shorts] = rows.entries.sortedByDescending { it.value.at }.take(500).map { (key, item) ->
+                    "$key|${item.chosen}|${item.skipped}|${item.at}"
+                }.toSet()
+            }
+        }
+    }
+
+    private fun decodeShorts(values: Set<String>): Map<String, ShortEvidence> = values.asSequence().take(500).mapNotNull { value ->
+        val parts = value.split('|')
+        if (parts.size != 4 || !parts[0].matches(Regex("[A-Za-z0-9_-]{11}"))) return@mapNotNull null
+        val chosen = parts[1].toIntOrNull() ?: return@mapNotNull null
+        val skipped = parts[2].toIntOrNull() ?: return@mapNotNull null
+        val at = parts[3].toLongOrNull() ?: return@mapNotNull null
+        if (chosen !in 0..50 || skipped !in 0..50 || chosen + skipped == 0 || at <= 0) null
+        else parts[0] to ShortEvidence(chosen, skipped, at)
+    }.toMap()
 
     private fun decode(values: Set<String>): Map<String, WatchEvidence> = values.asSequence().take(500).mapNotNull { value ->
         val parts = value.split('|')

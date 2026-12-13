@@ -7,12 +7,15 @@ import kotlin.math.pow
 
 data class WatchEvidence(val millis: Long, val duration: Long, val at: Long)
 
+data class ShortEvidence(val chosen: Int, val skipped: Int, val at: Long)
+
 data class RecommendationSettings(
     val enabled: Boolean = true,
     val resetAt: Long = 0,
     val hidden: Set<String> = emptySet(),
     val blocked: Set<String> = emptySet(),
-    val watch: Map<String, WatchEvidence> = emptyMap()
+    val watch: Map<String, WatchEvidence> = emptyMap(),
+    val shorts: Map<String, ShortEvidence> = emptyMap()
 ) {
     fun allows(video: VideoSummary) = video.id !in hidden &&
         video.channelKeys().none { it in blocked }

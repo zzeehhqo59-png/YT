@@ -17,6 +17,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure
 import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import io.github.zzeehhqo59.yt.engine.extractor_api.VideoExtractor
+import io.github.zzeehhqo59.yt.engine.extractor_api.ShortsProvider
 import java.io.IOException
 import io.github.zzeehhqo59.yt.core.model.ChannelSummary
 import io.github.zzeehhqo59.yt.engine.extractor_api.ChannelProvider
@@ -24,7 +25,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import io.github.zzeehhqo59.yt.core.model.PlaybackPlan
 import io.github.zzeehhqo59.yt.engine.extractor_api.PlaybackExtractor
 
-class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor, ChannelProvider {
+class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor, ChannelProvider, ShortsProvider {
     private val pages = PageRegistry()
     private val mutex = Mutex()
     private val service by lazy {
@@ -60,6 +61,12 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     override suspend fun channelUploads(channelId: String, continuation: String?): VideoPage = runProvider {
         val extractor = service.getChannelTabExtractorFromId(channelId, "videos")
         listPage("channel:" + channelId, extractor, continuation)
+    }
+
+    override suspend fun channelShorts(channelId: String, continuation: String?): VideoPage = runProvider {
+        val extractor = service.getChannelTabExtractorFromId(channelId, "shorts")
+        val page = listPage("shorts:" + channelId, extractor, continuation)
+        VideoPage(page.items.filter { it.isShort }, page.continuation)
     }
 
     override suspend fun related(videoId: String, continuation: String?): VideoPage = runProvider {
