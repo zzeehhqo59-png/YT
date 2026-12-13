@@ -18,6 +18,14 @@ class TakeoutCsvTest {
         assertNull(TakeoutImporter.identify("Takeout/archive_browser.html"))
         assertNull(TakeoutImporter.identify("../subscriptions.csv", standalone = true))
     }
+    @Test fun validRowsSurviveAnIncompleteTail() {
+        assertEquals(listOf(listOf("id","title"), listOf("abc","ok")),
+            TakeoutCsv.read("id,title\nabc,ok\ndef,\"bad", tolerant = true))
+    }
+    @Test fun playlistNamesPreserveLikedVideos() {
+        assertEquals("playlist:Liked Videos", TakeoutImporter.identify("Takeout/YouTube/playlists/Liked Videos.csv"))
+        assertEquals("playlist:Liked Videos", TakeoutImporter.identify("Takeout/YouTube/playlists/Liked Videos-videos.csv"))
+    }
     @Test fun parsesIsoTimestamp() {
         assertEquals(1704067200000L, TakeoutImporter.parseTime("2024-01-01T00:00:00Z"))
         assertNull(TakeoutImporter.parseTime("not a date"))
