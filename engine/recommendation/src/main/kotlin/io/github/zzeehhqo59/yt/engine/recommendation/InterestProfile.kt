@@ -1,0 +1,95 @@
+package io.github.zzeehhqo59.yt.engine.recommendation
+
+import io.github.zzeehhqo59.yt.core.database.LibrarySnapshot
+import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import java.text.BreakIterator
+import java.util.Locale
+import kotlin.math.exp
+
+internal data class InterestProfile(
+    val channels: Map<String, Double>,
+    val terms: Map<String, Double>,
+    val satisfaction: Map<String, Double>,
+    val watchRatio: Map<String, Double>,
+    val watched: Set<String>,
+    val seeds: List<String>,
+    val subscriptions: List<String>,
+    val queries: List<String>
+) {
+    val hasSignals get() = seeds.isNotEmpty() || subscriptions.isNotEmpty() || queries.isNotEmpty()
+}
+
+internal fun words(text: String): Set<String> {
+    val value = text.take(300).lowercase(Locale.ROOT)
+    val it = BreakIterator.getWordInstance(Locale("th"))
+    it.setText(value)
+    val result = linkedSetOf<String>()
+    var start = it.first()
+    var end = it.next()
+    while (end != BreakIterator.DONE && result.size < 24) {
+        val word = value.substring(start, end).trim()
+        if (word.length >= 2 && word.any { c -> c.isLetter() } && word !in STOP_WORDS) result.add(word)
+        start = end; end = it.next()
+    }
+    return result
+}
+private val STOP_WORDS = setOf("the", "and", "for", "with", "video", "official", "ของ", "และ", "กับ", "ที่", "ใน", "จาก")
+
+internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSettings, now: Long): InterestProfile {
+    val channels = mutableMapOf<String, Double>()
+    val terms = mutableMapOf<String, Double>()
+    val satisfaction = mutableMapOf<String, Double>()
+    val watch = mutableMapOf<String, Double>()
+    val watched = linkedSetOf<String>()
+    val seeds = linkedMapOf<String, Double>()
+    fun recent(at: Long) = at > settings.resetAt && at <= now
+    fun add(map: MutableMap<String, Double>, key: String, weight: Double) {
+        map[key] = (map[key] ?: 0.0) + weight
+    }
+    fun video(v: VideoSummary, weight: Double, at: Long) {
+        if (!settings.allows(v) || !recent(at)) return
+        val decayed = RecommendationFormula.decay(weight, at, now)
+        v.channelKeys().forEach { add(channels, it, decayed) }
+        words(v.title).forEach { add(terms, it, decayed) }
+        add(seeds, v.id, decayed)
+    }
+    if (settings.enabled && library.loaded) {
+        library.history.take(250).forEach { row ->
+            val v = row.video.summary()
+            if (recent(row.watchedAt) && settings.allows(v)) {
+                watched.add(v.id)
+                // Existing resume positions are not watch time; only new measured evidence is used.
+                val evidence = settings.watch[v.id]?.takeIf { recent(it.at) }
+                val ratio = evidence?.let { (it.millis.toDouble() / it.duration).coerceIn(0.0, 1.0) }
+                video(v, 1.0 + 6.0 * (ratio ?: 0.0), row.watchedAt)
+                if (ratio != null) v.channelKeys().forEach { add(watch, it, ratio) }
+            }
+        }
+        library.saved.take(250).forEach { row ->
+            val v = row.video.summary()
+            if (recent(row.savedAt) && settings.allows(v)) {
+                val weight = if (row.kind == "LIKE") 8.0 else 5.0
+                video(v, weight, row.savedAt)
+                v.channelKeys().forEach { add(satisfaction, it, RecommendationFormula.decay(weight, row.savedAt, now)) }
+            }
+        }
+        library.playlists.take(50).flatMap { it.orderedVideos.take(100) }.distinctBy { it.video.id }.take(250)
+            .forEach { video(it.video.summary(), 5.0, it.addedAt) }
+        library.subscriptions.take(250).filter { recent(it.subscribedAt) }.forEach { row ->
+            val v = VideoSummary("", "", row.name, null, null, channelUrl = row.url)
+            if (settings.allows(v)) v.channelKeys().forEach { add(channels, it, 10.0) }
+        }
+        library.searches.take(30).filter { recent(it.searchedAt) }.forEach { row ->
+            words(row.query).forEach { add(terms, it, RecommendationFormula.decay(3.0, row.searchedAt, now)) }
+        }
+    }
+    val subscriptions = if (settings.enabled && library.loaded) library.subscriptions.filter {
+        recent(it.subscribedAt) && channelKey(it.url) !in settings.blocked
+    }.take(20).map { it.id } else emptyList()
+    val queries = if (settings.enabled && library.loaded) library.searches.filter { recent(it.searchedAt) }
+        .map { it.query.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
+    return InterestProfile(channels, terms, satisfaction, watch, watched,
+        seeds.entries.sortedByDescending { it.value }.take(20).map { it.key }, subscriptions, queries)
+}
+
+internal fun affinity(weight: Double) = (50.0 + 50.0 * (1.0 - exp(-weight.coerceAtLeast(0.0) / 12.0)))

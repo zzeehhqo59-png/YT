@@ -19,3 +19,5 @@ include(":feature:home", ":feature:shorts", ":feature:subscriptions", ":feature:
 include(":core:database")
 
 include(":core:cache")
+
+include(":engine:recommendation")
