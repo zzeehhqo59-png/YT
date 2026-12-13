@@ -6,7 +6,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -22,6 +23,9 @@ import io.github.zzeehhqo59.yt.designsystem.PlaylistCover
 internal fun YouScreen(snapshot: LibrarySnapshot, library: LocalLibrary, settings: () -> Unit,
                        section: (LibrarySection) -> Unit, playlists: (String?) -> Unit,
                        open: (VideoSummary) -> Unit) {
+    var creating by rememberSaveable { mutableStateOf(false) }
+    if (creating) PlaylistNameDialog(title = stringResource(R.string.playlist_create),
+        close = { creating = false }, save = { library.createPlaylist(it) })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item(key = "you-header") {
@@ -77,13 +81,17 @@ internal fun YouScreen(snapshot: LibrarySnapshot, library: LocalLibrary, setting
                     Modifier.weight(1f)) { section(LibrarySection.LIKES) }
             }
         }
-        item(key = "playlist-heading") { YouSectionHeader(R.string.playlist_title) { playlists(null) } }
-        if (snapshot.loaded && snapshot.playlists.isEmpty()) item(key = "empty-playlists") {
-            OutlinedButton(onClick = { playlists(null) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Text(stringResource(R.string.playlist_create))
+        item(key = "playlist-heading") {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.playlist_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                PlaylistAddButton(snapshot.loaded) { creating = true }
             }
         }
-        items(snapshot.playlists.take(4), key = { "playlist:" + it.playlist.id }) { item ->
+        if (snapshot.loaded && snapshot.playlists.isEmpty()) item(key = "empty-playlists") {
+            Text(stringResource(R.string.playlist_empty), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+        items(snapshot.playlists, key = { "playlist:" + it.playlist.id }) { item ->
             Row(Modifier.fillMaxWidth().clickable { playlists(item.playlist.id) }.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PlaylistCover(item.orderedVideos.firstOrNull()?.video?.thumbnailUrl, Modifier.width(104.dp).aspectRatio(16f / 9f))
@@ -92,16 +100,7 @@ internal fun YouScreen(snapshot: LibrarySnapshot, library: LocalLibrary, setting
                     Text(stringResource(R.string.playlist_count, item.videos.size), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(painterResource(R.drawable.you_forward), contentDescription = null)
-            }
-        }
-        item(key = "settings-entry") {
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            TextButton(onClick = settings, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Icon(painterResource(R.drawable.you_settings), contentDescription = null)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.you_settings), Modifier.weight(1f))
-                Icon(painterResource(R.drawable.you_forward), contentDescription = null)
+                PlaylistOptions(item.playlist, library)
             }
         }
     }

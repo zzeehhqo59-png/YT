@@ -33,8 +33,6 @@ internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, cl
                            open: (VideoSummary) -> Unit, channel: (String) -> Unit, initialSelection: String? = null) {
     var selected by rememberSaveable { mutableStateOf(initialSelection) }
     var creating by rememberSaveable { mutableStateOf(false) }
-    var renaming by rememberSaveable { mutableStateOf(false) }
-    var deleting by rememberSaveable { mutableStateOf(false) }
     val bundle = snapshot.playlists.firstOrNull { it.playlist.id == selected }
     BackHandler(selected != null) { selected = null }
     LaunchedEffect(snapshot.loaded, bundle, selected) {
@@ -42,24 +40,13 @@ internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, cl
     }
     if (creating) PlaylistNameDialog(title = stringResource(R.string.playlist_create),
         close = { creating = false }, save = { library.createPlaylist(it) })
-    if (renaming && bundle != null) PlaylistNameDialog(initial = bundle.playlist.name,
-        title = stringResource(R.string.playlist_rename), close = { renaming = false },
-        save = { library.renamePlaylist(bundle.playlist.id, it) })
-    if (deleting && bundle != null) AlertDialog(onDismissRequest = { deleting = false },
-        title = { Text(stringResource(R.string.playlist_delete)) },
-        text = { Text(stringResource(R.string.playlist_delete_confirm, bundle.playlist.name)) },
-        confirmButton = { TextButton(onClick = {
-            library.deletePlaylist(bundle.playlist.id); deleting = false; selected = null
-        }) { Text(stringResource(R.string.playlist_delete)) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.local_cancel)) } })
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { if (selected == null) close() else selected = null }) { Text(stringResource(R.string.local_back)) }
             Text(bundle?.playlist?.name ?: stringResource(R.string.playlist_title),
                 Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (bundle == null) TextButton(enabled = snapshot.loaded, onClick = { creating = true }) {
-                Text(stringResource(R.string.playlist_create))
-            }
+            if (bundle == null) PlaylistAddButton(snapshot.loaded) { creating = true }
+            else PlaylistOptions(bundle.playlist, library) { selected = null }
         }
         LibraryStatus(snapshot, library)
         if (bundle == null) {
@@ -76,6 +63,7 @@ internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, cl
                             Text(item.playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(stringResource(R.string.playlist_count, item.videos.size), style = MaterialTheme.typography.bodySmall)
                         }
+                        PlaylistOptions(item.playlist, library)
                     }
                 }
             }
@@ -83,8 +71,6 @@ internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, cl
             val videos = bundle.orderedVideos
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.playlist_count, videos.size), Modifier.weight(1f))
-                TextButton(onClick = { renaming = true }) { Text(stringResource(R.string.playlist_rename)) }
-                TextButton(onClick = { deleting = true }) { Text(stringResource(R.string.playlist_delete)) }
             }
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (videos.isEmpty()) item { Text(stringResource(R.string.playlist_empty_videos), Modifier.padding(20.dp)) }
