@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.zzeehhqo59.yt"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 20
-        versionName = "0.8.5"
+        versionCode = 21
+        versionName = "0.8.6"
         buildConfigField("String", "EXTRACTOR_VERSION", "\"${libs.versions.newpipe.get()}\"")
     }
     buildTypes {
@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":engine:recommendation"))
     implementation(project(":core:cache"))
     implementation(libs.coil.compose)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     coreLibraryDesugaring(libs.desugar.nio)
     implementation(project(":core:model"))
     implementation(project(":core:database"))
