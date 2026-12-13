@@ -24,6 +24,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
 import io.github.zzeehhqo59.yt.feature.watch.WatchPhase
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
+import io.github.zzeehhqo59.yt.feature.watch.messageResource
 import kotlinx.coroutines.delay
 
 /** Only the settled clip owns the video surface. Neighboring pages are images, not players. */
@@ -151,9 +152,10 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
         if (active && playback.error != null) {
             Surface(Modifier.align(Alignment.Center).padding(24.dp), shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.shorts_error))
-                    Text(playback.error?.code.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = toggle) { Text(stringResource(R.string.shorts_retry)) }
+                    playback.error?.let { error ->
+                        Text(stringResource(error.messageResource()))
+                        if (error.restriction == null) Button(onClick = toggle) { Text(stringResource(R.string.shorts_retry)) }
+                    }
                 }
             }
         }
