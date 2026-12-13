@@ -11,17 +11,17 @@ object ShortsRanker {
     fun rank(candidates: List<VideoSummary>, library: LibrarySnapshot,
              settings: RecommendationSettings, now: Long, previous: List<VideoSummary> = emptyList()): List<VideoSummary> {
         val seen = previous.mapTo(hashSetOf()) { it.id }.apply {
-            library.history.forEach { add(it.video.id) }
+            if (settings.enabled) addAll(settings.learnedVideos.keys)
         }
         val valid = candidates.filter { it.isShort && settings.allows(it) && it.id !in seen }.distinctBy { it.id }
         if (!settings.enabled) return diversify(valid, previous)
         val profile = buildProfile(library, settings, now)
         val shortChannels = mutableMapOf<String, Pair<Double, Double>>()
-        library.history.asSequence().take(500).forEach { row ->
+        settings.learnedVideos.values.asSequence().take(500).forEach { row ->
             val evidence = settings.shorts[row.video.id]?.takeIf { it.at > settings.resetAt && it.at <= now }
                 ?: return@forEach
             val weight = RecommendationFormula.decay(1.0, evidence.at, now)
-            row.video.summary().channelKeys().forEach { key ->
+            row.video.channelKeys().forEach { key ->
                 val previous = shortChannels[key] ?: (0.0 to 0.0)
                 shortChannels[key] = previous.first + evidence.chosen * weight to previous.second + evidence.skipped * weight
             }

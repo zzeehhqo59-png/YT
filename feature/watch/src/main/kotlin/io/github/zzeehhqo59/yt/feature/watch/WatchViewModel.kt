@@ -49,6 +49,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private val mutable = MutableStateFlow(WatchState())
     val state = mutable.asStateFlow()
     private var videoId: String? = null
+    private var offlinePlan: io.github.zzeehhqo59.yt.core.model.PlaybackPlan? = null
+    private val playQueue = ArrayDeque<String>()
     private var options = emptyList<PlaybackOption>()
     private var audioTracks = emptyList<PlaybackAudioTrack>()
     private var captions = emptyList<PlaybackCaption>()
@@ -100,7 +102,14 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             if (playbackState == Player.STATE_READY && mutable.value.phase == WatchPhase.PREPARING)
                 mutable.update { it.copy(phase = WatchPhase.READY) }
             mutable.update { it.copy(playRequested = player.playWhenReady && playbackState != Player.STATE_ENDED) }
-            if (playbackState == Player.STATE_ENDED) history.save(mutable.value.video)
+            if (playbackState == Player.STATE_ENDED) {
+                history.save(mutable.value.video)
+                val endedId = videoId
+                if (playQueue.isNotEmpty() && !shortMode) viewModelScope.launch {
+                    if (videoId == endedId && player.playbackState == Player.STATE_ENDED && playQueue.isNotEmpty())
+                        startVideo(playQueue.removeFirst(), null, restore = false)
+                }
+            }
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             mutable.update { it.copy(playRequested = playWhenReady && player.playbackState != Player.STATE_ENDED) }
@@ -205,13 +214,31 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun open(id: String) {
-        if (videoId == id && !shortMode) return
+        playQueue.clear()
+        if (videoId == id && !shortMode && offlinePlan == null) return
         prefetch.clear()
         startVideo(id, null)
     }
 
+    fun playAll(videos: List<io.github.zzeehhqo59.yt.core.model.VideoSummary>) {
+        val ids = videos.map { it.id }.distinct()
+        if (ids.isEmpty()) return
+        playQueue.clear()
+        playQueue.addAll(ids.drop(1))
+        prefetch.clear()
+        startVideo(ids.first(), null, restore = false)
+    }
+
+    fun openOffline(video: io.github.zzeehhqo59.yt.core.model.VideoSummary, option: PlaybackOption) {
+        require(option.videoUrl.startsWith("file:") && (option.audioUrl?.startsWith("file:") != false))
+        playQueue.clear()
+        prefetch.clear()
+        startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(option)))
+    }
+
     fun openShort(video: io.github.zzeehhqo59.yt.core.model.VideoSummary, deliberateSwipe: Boolean) {
         if (!video.isShort || (shortMode && videoId == video.id)) return
+        playQueue.clear()
         if (shortMode && deliberateSwipe) {
             val previous = videoId
             val chosen = shortVisit.finish()
@@ -232,7 +259,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     fun leaveShorts() { if (shortMode) close() else prefetch.clear() }
 
-    private fun startVideo(id: String, short: io.github.zzeehhqo59.yt.core.model.VideoSummary?) {
+    private fun startVideo(id: String, short: io.github.zzeehhqo59.yt.core.model.VideoSummary?,
+                           offline: io.github.zzeehhqo59.yt.core.model.PlaybackPlan? = null, restore: Boolean = short == null) {
         history.save(mutable.value.video)
         // Stop old media before switching the history identity or collecting new visit evidence.
         load?.cancel()
@@ -242,6 +270,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         shortMode = short != null
         player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
+        offlinePlan = offline
         preferredAudioLanguage = null
         manualAudioId = null
         options = emptyList()
@@ -251,7 +280,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             preferredHeight = preferredHeight, qualitySaveFailed = mutable.value.qualitySaveFailed, captionAppearance = mutable.value.captionAppearance)
         refreshed = false
         adaptiveFallback = false
-        resolve(0, play = true, refresh = false, restore = !shortMode)
+        resolve(0, play = true, refresh = false, restore = restore)
     }
 
     /** Closing is different from minimizing: cancel resolution, checkpoint and release media items. */
@@ -263,6 +292,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         prefetch.clear()
         player.repeatMode = Player.REPEAT_MODE_OFF
         videoId = null
+        offlinePlan = null
+        playQueue.clear()
         load?.cancel()
         load = null
         options = emptyList()
@@ -309,7 +340,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun selectQuality(height: Int?) {
-        if (height != null && height !in 1..8640) return
+        if (offlinePlan != null || (height != null && height !in 1..8640)) return
         if (!qualityLoaded || mutable.value.phase == WatchPhase.RESOLVING || options.isEmpty()) return
         preferredHeight = height
         mutable.update { it.copy(preferredHeight = height, qualitySaveFailed = false) }
@@ -456,7 +487,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     preferredCaptionLanguage = defaults.language.takeIf { defaults.enabled }
                 }
                 val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
-                val plan = (if (shortMode && !refresh) prefetch.take(id) else null) ?: extractor.playback(id)
+                val plan = offlinePlan ?: (if (shortMode && !refresh) prefetch.take(id) else null) ?: extractor.playback(id)
                 coroutineContext.ensureActive()
                 if (videoId != id) return@launch
                 options = plan.options
@@ -480,7 +511,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     audioChoices = audioTracks.map { LanguageChoice(it.id, it.label, original = it.original) },
                     captionChoices = captions.map { LanguageChoice(it.id, it.label, automatic = it.automatic) },
                     selectedAudioId = selectedAudio?.id, selectedCaptionId = selectedCaption?.id, description = plan.description) }
-                val chosen = QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback)
+                val chosen = offlinePlan?.options?.firstOrNull() ?: QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback)
                     ?: QualitySelector.choose(playableOptions(), preferredHeight)
                 if (chosen == null) {
                     fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)

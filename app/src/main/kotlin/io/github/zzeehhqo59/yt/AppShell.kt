@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.zzeehhqo59.yt.core.database.*
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticEvent
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.model.ChannelPlaylist
 import io.github.zzeehhqo59.yt.core.settings.ThemePreference
 import io.github.zzeehhqo59.yt.feature.home.*
 import io.github.zzeehhqo59.yt.designsystem.LocalVideoCardActions
@@ -77,6 +78,12 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val mode = PlaybackPresentation.valueOf(presentation).effective(playback.activeId)
     val local by library.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val offline = remember(context.applicationContext) { OfflineStore.get(context.applicationContext) }
+    var downloadsOpen by rememberSaveable { mutableStateOf(false) }
+    var downloadTargets by remember { mutableStateOf<List<VideoSummary>?>(null) }
+    var offlineMessage by remember { mutableStateOf<String?>(null) }
+    var playlistBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(offline) { try { offline.reconcile() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { /* manual retry remains available */ } }
     val contentPrefs = remember(context.applicationContext) { ContentPreferences(context.applicationContext) }
     val showMembers by contentPrefs.showMembers.collectAsStateWithLifecycle(initialValue = false)
     val contentScope = rememberCoroutineScope()
@@ -186,6 +193,46 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         watch.open(video.id)
         if (mode != PlaybackPresentation.FULLSCREEN) presentation = PlaybackPresentation.WATCH.name
     }
+    fun playAll(videos: List<VideoSummary>) {
+        val items = visible(videos)
+        if (items.isEmpty()) return
+        watch.playAll(items)
+        presentation = PlaybackPresentation.WATCH.name
+    }
+    fun downloadAll(videos: List<VideoSummary>) {
+        downloadTargets = visible(videos)
+    }
+    fun openOffline(row: OfflineEntry) {
+        val option = offline.option(row)
+        if (option == null) { offlineMessage = if (thai) "ไม่พบไฟล์ดาวน์โหลด" else "Offline files not found"; return }
+        watch.openOffline(row.video, option)
+        presentation = PlaybackPresentation.WATCH.name
+    }
+    fun remotePlaylist(playlist: ChannelPlaylist, download: Boolean) {
+        if (playlistBusy) return
+        playlistBusy = true
+        contentScope.launch {
+            try {
+                val all = linkedMapOf<String, VideoSummary>()
+                var next: String? = null
+                val used = hashSetOf<String>()
+                do {
+                    val page = AppGraph.extractor.playlistVideos(playlist.url, next)
+                    page.items.forEach { all[it.id] = it }
+                    next = page.continuation
+                    if (next != null && !used.add(next)) throw IllegalStateException("Repeated continuation")
+                    if (all.size > 500 || (all.size >= 500 && next != null)) {
+                        offlineMessage = if (thai) "เพลย์ลิสต์เกินขีดจำกัด 500 คลิป" else "Playlist exceeds 500-video limit"
+                        return@launch
+                    }
+                } while (next != null)
+                if (all.isEmpty()) offlineMessage = if (thai) "ไม่พบวิดีโอ" else "No videos found"
+                else if (download) downloadAll(all.values.toList()) else playAll(all.values.toList())
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { offlineMessage = if (thai) "โหลดเพลย์ลิสต์ไม่ครบ ลองอีกครั้ง" else "Could not load the entire playlist. Retry." }
+            finally { playlistBusy = false }
+        }
+    }
     fun closePlaylists() {
         holder.removeState("playlists:" + (playlistTarget ?: "all"))
         playlistsOpen = false
@@ -203,6 +250,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     fun back() {
         when {
             mode != PlaybackPresentation.MINI -> presentation = mode.back().name
+            downloadsOpen -> downloadsOpen = false
             channelShortId != null -> closeChannelShorts()
             channelUrl != null -> backChannel()
             searchOpen -> endSearch()
@@ -215,7 +263,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
 
     LaunchedEffect(mode) { onWindowMode(mode) }
     BackHandler(mode != PlaybackPresentation.MINI || channelUrl != null || searchOpen ||
-        playlistsOpen || libraryOpen != null || diagnosticsOpen || settingsOpen) { back() }
+        playlistsOpen || libraryOpen != null || diagnosticsOpen || settingsOpen || downloadsOpen) { back() }
 
     if (mode != PlaybackPresentation.MINI) {
         holder.SaveableStateProvider("watch") {
@@ -226,12 +274,20 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
             onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds,
             onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag, onComments = { commentsVideo = playback.activeId }) { video ->
-            WatchActions(video, local, library)
+            WatchActions(video, local, library, download = { downloadAll(listOf(video)) })
         }
         }
         commentsVideo?.takeIf { it == playback.activeId && mode == PlaybackPresentation.WATCH }?.let { id ->
             CommentsSheet(id, commentsVm) { commentsVideo = null }
         }
+        downloadTargets?.let { items -> OfflineChoiceDialog(items, offline, { downloadTargets = null }) { count ->
+            offlineMessage = if (thai) "เพิ่มเข้าคิวดาวน์โหลด $count รายการ" else "Queued $count downloads"
+        } }
+        offlineMessage?.let { message -> AlertDialog(onDismissRequest = { offlineMessage = null },
+            title = { Text(if (thai) "ดาวน์โหลด / เพลย์ลิสต์" else "Downloads / playlist") }, text = { Text(message) },
+            confirmButton = { TextButton(onClick = { offlineMessage = null }) { Text(if (thai) "ตกลง" else "OK") } }) }
+        if (playlistBusy) AlertDialog(onDismissRequest = {}, title = { Text(if (thai) "กำลังโหลดเพลย์ลิสต์" else "Loading playlist") },
+            text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})
         return
     }
 
@@ -244,7 +300,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var blockTarget by remember { mutableStateOf<VideoSummary?>(null) }
     CompositionLocalProvider(LocalVideoCardActions provides { video ->
         val saved = local.contains(video.id, SavedKind.WATCH_LATER)
-        val basic = listOf(VideoCardAction(saveLabel, local.loaded) { pickerVideo = video },
+        val basic = listOf(VideoCardAction(if (thai) "ดาวน์โหลด" else "Download", !video.membersOnly) { downloadAll(listOf(video)) },
+            VideoCardAction(saveLabel, local.loaded) { pickerVideo = video },
             VideoCardAction(if (saved) "$removeLabel · $laterLabel" else laterLabel, local.loaded) {
                 library.setSaved(video, SavedKind.WATCH_LATER, !saved)
             })
@@ -290,6 +347,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     settingsOpen = false
                     settingsPage = null
                     libraryOpen = null
+                    downloadsOpen = false
                     closePlaylists()
                     clearChannels()
                     endSearch()
@@ -317,7 +375,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         onNoClip = watch::leaveShorts, onChannel = ::openChannel,
                         onSettings = { shortSettings = true }, onDescription = { shortDescription = true },
                         onComments = { commentsVideo = playback.activeId }, initialVideoId = channelShortId) { video ->
-                        ShortActions(video, local, library, save = { pickerVideo = video })
+                        ShortActions(video, local, library, save = { pickerVideo = video }, download = { downloadAll(listOf(video)) })
                     }
                     IconButton(onClick = ::closeChannelShorts, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
                         Icon(painterResource(R.drawable.nav_back), contentDescription = if (thai) "ย้อนกลับ" else "Back",
@@ -338,7 +396,9 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     ChannelScreen(currentHeader, feed.copy(items = visible(feed.items)), ::backChannel, channel::reload, channel::refresh,
                         channel::more, channel::retry, ::openVideo, ::openChannel,
                         onSearch = { clearChannels(); startSearch() }, selectTab = channel::selectTab,
-                        onShortOpen = ::openChannelShort, onPlaylist = channel::openPlaylist, closePlaylist = channel::closePlaylist) { info ->
+                        onShortOpen = ::openChannelShort, onPlaylist = channel::openPlaylist, closePlaylist = channel::closePlaylist,
+                        playPlaylist = { remotePlaylist(it, false) }, downloadPlaylist = { remotePlaylist(it, true) },
+                        playlistProgress = { id -> local.history.firstOrNull { it.video.id == id && it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs } }) { info ->
                         Column(Modifier.padding(horizontal = 16.dp)) {
                             LibraryStatus(local, library)
                             val subscribed = local.subscribed(info.id)
@@ -365,7 +425,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         onSettings = { shortSettings = true }, onDescription = { shortDescription = true },
                         onComments = { commentsVideo = playback.activeId }) { video ->
                         ShortActions(video, local, library,
-                            save = { pickerVideo = video })
+                            save = { pickerVideo = video }, download = { downloadAll(listOf(video)) })
                     }
                     commentsVideo?.takeIf { it == playback.activeId }?.let { id ->
                         CommentsSheet(id, commentsVm) { commentsVideo = null }
@@ -380,12 +440,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers, scrollRequest = subScrollRequest, recommendations = recSettings)
                 }
                 Destination.PROFILE -> when {
+                    downloadsOpen -> OfflineScreen(offline, { downloadsOpen = false }, ::openOffline, playback.activeId)
                     playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {
-                        PlaylistScreen(local, library, ::closePlaylists, ::openVideo, ::openChannel, playlistTarget)
+                        PlaylistScreen(local, library, ::closePlaylists, ::openVideo, ::openChannel, playlistTarget, ::playAll, ::downloadAll)
                     }
                     libraryOpen != null -> holder.SaveableStateProvider("library:" + libraryOpen) {
                         LibraryScreen(LibrarySection.valueOf(requireNotNull(libraryOpen)), local, library,
-                            { libraryOpen = null }, ::openVideo, ::openChannel)
+                            { libraryOpen = null }, ::openVideo, ::openChannel, ::playAll, ::downloadAll)
                     }
                     diagnosticsOpen -> DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}",
                         { diagnosticsOpen = false }, onClearDiagnostics)
@@ -444,12 +505,20 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         }
                     }
                     else -> holder.SaveableStateProvider("you") {
-                        YouScreen(local, library, { settingsPage = null; settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo)
+                        YouScreen(local, library, { settingsPage = null; settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo, downloads = { downloadsOpen = true })
                     }
                 }
             }
         }
     }
+    downloadTargets?.let { items -> OfflineChoiceDialog(items, offline, { downloadTargets = null }) { count ->
+        offlineMessage = if (thai) "เพิ่มเข้าคิวดาวน์โหลด $count รายการ" else "Queued $count downloads"
+    } }
+    offlineMessage?.let { message -> AlertDialog(onDismissRequest = { offlineMessage = null },
+        title = { Text(if (thai) "ดาวน์โหลด / เพลย์ลิสต์" else "Downloads / playlist") }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = { offlineMessage = null }) { Text(if (thai) "ตกลง" else "OK") } }) }
+    if (playlistBusy) AlertDialog(onDismissRequest = {}, title = { Text(if (thai) "กำลังโหลดเพลย์ลิสต์" else "Loading playlist") },
+        text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})
     pickerVideo?.let { video -> PlaylistPicker(video, local, library) { pickerVideo = null } }
     blockTarget?.let { video -> AlertDialog(onDismissRequest = { blockTarget = null },
         title = { Text(blockLabel) }, text = { Text(stringResource(R.string.rec_block_confirm, video.channelName)) },

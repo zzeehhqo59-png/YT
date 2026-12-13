@@ -44,7 +44,7 @@ class SubscriptionRankerTest {
         val library = LibrarySnapshot(loaded = true,
             history = listOf(HistoryRow(StoredVideo.from(done), 90000, 90000, now - 1000, true)))
         val ranked = rankSubscriptionShelf(listOf(done, unseen, unseen), library,
-            RecommendationSettings(enabled = true), now)
+            RecommendationSettings(enabled = true, learnedVideos = mapOf(done.id to LearnedVideo(done, now - 1000, true))), now)
         assertEquals(listOf(unseen.id, done.id), ranked.map { it.id })
     }
 }

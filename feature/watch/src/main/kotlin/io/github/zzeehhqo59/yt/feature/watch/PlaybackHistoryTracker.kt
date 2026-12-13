@@ -57,6 +57,7 @@ internal class PlaybackHistoryTracker(private val library: LocalLibrary, private
         if (position == lastPosition && duration == lastDuration) return
         lastPosition = position
         lastDuration = duration
+        recommendations.recordVisit(video, duration > 0 && position.toDouble() / duration >= 0.95)
         library.recordPlayback(video, position, duration)
     }
 }

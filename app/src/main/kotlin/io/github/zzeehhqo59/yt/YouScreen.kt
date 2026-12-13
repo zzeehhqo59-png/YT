@@ -22,12 +22,17 @@ import io.github.zzeehhqo59.yt.designsystem.PlaylistCover
 @Composable
 internal fun YouScreen(snapshot: LibrarySnapshot, library: LocalLibrary, settings: () -> Unit,
                        section: (LibrarySection) -> Unit, playlists: (String?) -> Unit,
-                       open: (VideoSummary) -> Unit) {
+                       open: (VideoSummary) -> Unit, downloads: () -> Unit = {}) {
     var creating by rememberSaveable { mutableStateOf(false) }
     if (creating) PlaylistNameDialog(title = stringResource(R.string.playlist_create),
         close = { creating = false }, save = { library.createPlaylist(it) })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item(key = "downloads") {
+            OutlinedButton(onClick = downloads, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("↓  " + stringResource(R.string.offline_downloads))
+            }
+        }
         item(key = "you-header") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

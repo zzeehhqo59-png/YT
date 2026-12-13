@@ -49,7 +49,9 @@ class MainActivity : ComponentActivity() {
                 SettingsViewModel(ThemePreferences(applicationContext, diagnostics), diagnostics)
             }
             val search = viewModel<SearchViewModel> {
-                SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics, library::recordSearch)
+                SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics) { query ->
+                    recommendations.recordSearch(query); library.recordSearch(query)
+                }
             }
             val home = viewModel<HomeViewModel> { HomeViewModel(AppGraph.extractor, vm.diagnostics,
                 AppGraph.cache(applicationContext).home, library, recommendations) }
@@ -74,8 +76,24 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.DARK -> true
             }
             SideEffect { applyBarContrast(dark) }
+            val local by library.state.collectAsStateWithLifecycle()
+            val learning by recommendations.state.collectAsStateWithLifecycle()
+            var migrationFailed by remember { mutableStateOf(false) }
+            var migrationRetry by remember { mutableIntStateOf(0) }
+            LaunchedEffect(local.loaded, learning?.learningReady, migrationRetry) {
+                if (local.loaded && learning?.learningReady == false) {
+                    try { recommendations.initializeLearning(local); migrationFailed = false }
+                    catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                    catch (_: Exception) { migrationFailed = true }
+                }
+            }
             YtTheme(dark) {
-                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
+                if (learning?.learningReady != true) {
+                    androidx.compose.foundation.layout.Column {
+                        androidx.compose.material3.Text(if (migrationFailed) "Learning migration failed" else "Preparing learning data…")
+                        if (migrationFailed || local.error != null) androidx.compose.material3.Button(onClick = { library.retry(); migrationRetry++ }) { androidx.compose.material3.Text("Retry") }
+                    }
+                } else AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
                     library, watch, playback, { mode -> applyPlaybackWindow(mode); applyBarContrast(dark) }, recommendations, shorts)
             }
         }

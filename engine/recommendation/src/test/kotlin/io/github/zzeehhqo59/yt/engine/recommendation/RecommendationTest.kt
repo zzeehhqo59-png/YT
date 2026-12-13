@@ -22,6 +22,24 @@ class RecommendationTest {
         assertFalse(buildProfile(LibrarySnapshot(loaded = true, saved = listOf(row)), RecommendationSettings(enabled = false), now).hasSignals)
     }
 
+    @Test fun independentSearchLearningSurvivesHistoryDeletionAndResetExcludesIt() {
+        val settings = RecommendationSettings(learnedSearches = mapOf("เกม มังงะ" to now - 1))
+        val library = LibrarySnapshot(loaded = true, searches = listOf(SearchRow("เกม มังงะ", now - 1)))
+        val profile = buildProfile(library, settings, now)
+        assertEquals(listOf("เกม มังงะ"), profile.queries)
+        assertEquals(profile, buildProfile(library.copy(searches = emptyList()), settings, now))
+        assertTrue(buildProfile(library, settings.copy(resetAt = now), now).queries.isEmpty())
+    }
+
+    @Test fun learningCodecPreservesUnicodeWithoutStoringResumePositions() {
+        val video = v("aaaaaaaaaaa", "one", "เกม | มังงะ")
+        val data = LearningCodec.decodeVideos(LearningCodec.videos(listOf(LearnedVideo(video, now, true))))
+        assertEquals(video.title, data[video.id]?.video?.title)
+        assertEquals(video.channelUrl, data[video.id]?.video?.channelUrl)
+        assertTrue(data[video.id]?.completed == true)
+        assertEquals(mapOf("เกม | มังงะ" to now), LearningCodec.decodeSearches(LearningCodec.searches(mapOf("เกม | มังงะ" to now))))
+    }
+
     @Test fun weightedFormulaAndDecay() {
         assertEquals(80.0, RecommendationFormula.home(90.0,85.0,80.0,70.0,65.0,90.0,60.0), 0.00001)
         assertEquals(10.0, RecommendationFormula.decay(10.0, now, now), 0.001)
@@ -42,10 +60,12 @@ class RecommendationTest {
     @Test fun resetAndPauseExcludeOldSignalsWithoutErasingLibrary() {
         val row = HistoryRow(StoredVideo.from(v("a","one")), 59_000,60_000,now-1,true)
         val library = LibrarySnapshot(loaded=true,history=listOf(row))
-        val old = buildProfile(library,RecommendationSettings(),now)
+        val learned = mapOf("a" to LearnedVideo(row.video.summary(), row.watchedAt, row.completed))
+        val old = buildProfile(library,RecommendationSettings(learnedVideos = learned),now)
+        assertEquals(old, buildProfile(library.copy(history = emptyList()), RecommendationSettings(learnedVideos = learned), now))
         assertEquals(listOf("a"), old.seeds)
         assertTrue(old.watchRatio.isEmpty()) // resume position does not count as true viewing.
-        val reset = buildProfile(library,RecommendationSettings(resetAt=now),now)
+        val reset = buildProfile(library,RecommendationSettings(resetAt=now, learnedVideos=learned),now)
         assertFalse(reset.hasSignals)
         assertFalse(buildProfile(library,RecommendationSettings(enabled=false),now).hasSignals)
         assertEquals(1,library.history.size)

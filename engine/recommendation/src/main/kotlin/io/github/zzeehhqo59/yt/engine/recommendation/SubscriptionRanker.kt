@@ -9,10 +9,10 @@ fun rankSubscriptionShelf(items: List<VideoSummary>, library: LibrarySnapshot,
                           settings: RecommendationSettings?, now: Long = System.currentTimeMillis()): List<VideoSummary> {
     val candidates = items.distinctBy { it.id }.filter { settings?.allows(it) != false }
     if (settings == null || !settings.enabled) return candidates.take(8)
-    if (library.history.none { it.watchedAt > settings.resetAt } && library.saved.none { it.savedAt > settings.resetAt } &&
+    if (settings.learnedVideos.values.none { it.at > settings.resetAt } && library.saved.none { it.savedAt > settings.resetAt } &&
         library.playlists.none { p -> p.orderedVideos.any { it.addedAt > settings.resetAt } }) return candidates.take(8)
     val profile = buildProfile(library, settings, now)
-    val completed = library.history.filter { it.completed }.mapTo(hashSetOf()) { it.video.id }
+    val completed = settings.learnedVideos.values.filter { it.completed && it.at > settings.resetAt }.mapTo(hashSetOf()) { it.video.id }
     val ranked = candidates.map { video ->
         val keys = video.channelKeys()
         fun best(values: Map<String, Double>) = keys.mapNotNull { values[it] }.maxOrNull() ?: 0.0

@@ -57,14 +57,14 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
         if (weight > 0) add(seeds, v.id, decayed)
     }
     if (settings.enabled && library.loaded) {
-        library.history.take(250).forEach { row ->
-            val v = row.video.summary()
-            if (recent(row.watchedAt) && settings.allows(v)) {
+        settings.learnedVideos.values.sortedByDescending { it.at }.take(500).forEach { row ->
+            val v = row.video
+            if (recent(row.at) && settings.allows(v)) {
                 watched.add(v.id)
                 // Existing resume positions are not watch time; only new measured evidence is used.
                 val evidence = settings.watch[v.id]?.takeIf { recent(it.at) }
                 val ratio = evidence?.let { (it.millis.toDouble() / it.duration).coerceIn(0.0, 1.0) }
-                video(v, 1.0 + 6.0 * (ratio ?: 0.0), row.watchedAt)
+                video(v, 1.0 + 6.0 * (ratio ?: 0.0), row.at)
                 if (ratio != null) v.channelKeys().forEach {
                     add(watch, it, ratio)
                     watchCounts[it] = (watchCounts[it] ?: 0) + 1
@@ -90,15 +90,15 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
             val v = VideoSummary("", "", row.name, null, null, channelUrl = row.url)
             if (settings.allows(v)) v.channelKeys().forEach { add(channels, it, 10.0) }
         }
-        library.searches.take(30).filter { recent(it.searchedAt) }.forEach { row ->
-            words(row.query).forEach { add(terms, it, RecommendationFormula.decay(3.0, row.searchedAt, now)) }
+        settings.learnedSearches.entries.sortedByDescending { it.value }.take(30).filter { recent(it.value) }.forEach { row ->
+            words(row.key).forEach { add(terms, it, RecommendationFormula.decay(3.0, row.value, now)) }
         }
     }
     val subscriptions = if (settings.enabled && library.loaded) library.subscriptions.filter {
         recent(it.subscribedAt) && channelKey(it.url) !in settings.blocked
     }.take(20).map { it.id } else emptyList()
-    val queries = if (settings.enabled && library.loaded) library.searches.filter { recent(it.searchedAt) }
-        .map { it.query.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
+    val queries = if (settings.enabled && library.loaded) settings.learnedSearches.entries.sortedByDescending { it.value }.filter { recent(it.value) }
+        .map { it.key.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
     val inferredQuery = terms.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(3).joinToString(" ") { it.key }
     val topicQueries = if (queries.isEmpty() && inferredQuery.isNotBlank()) listOf(inferredQuery) else queries
     return InterestProfile(channels, terms, satisfaction, watch.mapValues { (key, sum) -> sum / (watchCounts[key] ?: 1) }, watched,

@@ -14,6 +14,8 @@ import io.github.zzeehhqo59.yt.core.database.*
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
 import io.github.zzeehhqo59.yt.designsystem.VideoCard
+import io.github.zzeehhqo59.yt.designsystem.PlaylistDetail
+import io.github.zzeehhqo59.yt.designsystem.VideoCardAction
 
 @Composable
 private fun sectionTitle(section: LibrarySection): String = stringResource(when (section) {
@@ -51,7 +53,8 @@ fun LibraryStatus(snapshot: LibrarySnapshot, library: LocalLibrary) {
 
 @Composable
 fun LibraryScreen(section: LibrarySection, snapshot: LibrarySnapshot, library: LocalLibrary,
-                  close: () -> Unit, open: (VideoSummary) -> Unit, channel: (String) -> Unit) {
+                  close: () -> Unit, open: (VideoSummary) -> Unit, channel: (String) -> Unit,
+                  playAll: (List<VideoSummary>) -> Unit = {}, downloadAll: (List<VideoSummary>) -> Unit = {}) {
     var confirm by remember { mutableStateOf(false) }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text(stringResource(R.string.local_clear_history)) },
@@ -68,6 +71,19 @@ fun LibraryScreen(section: LibrarySection, snapshot: LibrarySnapshot, library: L
         LibraryStatus(snapshot, library)
         val kind = if (section == LibrarySection.LIKES) SavedKind.LIKE else SavedKind.WATCH_LATER
         val saved = snapshot.saved.filter { it.kind == kind.name }
+        if (section != LibrarySection.HISTORY) {
+            val videos = saved.map { it.video.summary() }
+            val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
+            val remove = stringResource(R.string.local_remove)
+            val watched = snapshot.history.associateBy { it.video.id }
+            PlaylistDetail(sectionTitle(section),
+                (if (thai) "เพลย์ลิสต์ · ส่วนตัว · " else "Playlist · Private · ") + stringResource(R.string.playlist_count, videos.size),
+                videos.firstOrNull()?.thumbnailUrl, videos, open, channel,
+                playAll = { playAll(videos) }, downloadAll = { downloadAll(videos) },
+                progress = { id -> watched[id]?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs } },
+                rowActions = { video -> listOf(VideoCardAction(remove) { library.removeSaved(video.id, kind) }) })
+            return@Column
+        }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (section == LibrarySection.HISTORY) {
                 if (snapshot.loaded && snapshot.history.isEmpty()) item { Text(stringResource(R.string.local_empty), Modifier.padding(20.dp)) }
