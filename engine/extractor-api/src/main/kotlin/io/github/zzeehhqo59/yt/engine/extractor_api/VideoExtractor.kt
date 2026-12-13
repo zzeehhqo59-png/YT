@@ -9,6 +9,7 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
  */
 interface VideoExtractor {
     val providerVersion: String
+    suspend fun suggestions(query: String): List<String> = emptyList()
     suspend fun search(query: String, continuation: String? = null): VideoPage
     suspend fun related(videoId: String, continuation: String? = null): VideoPage
     suspend fun channelUploads(channelId: String, continuation: String? = null): VideoPage
