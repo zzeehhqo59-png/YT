@@ -47,7 +47,7 @@ internal object StreamMapper {
             val lang = stream.audioLocale?.toLanguageTag()?.takeIf { it != "und" }
             val key = stream.audioTrackId?.takeIf { it.isNotBlank() } ?: lang ?: return@mapNotNull null
             val label = stream.audioTrackName?.takeIf { it.isNotBlank() }
-                ?: stream.audioLocale?.getDisplayName(stream.audioLocale) ?: key
+                ?: stream.audioLocale?.let { it.getDisplayName(it) } ?: key
             PlaybackAudioTrack(key, label, lang, stream.audioTrackType == AudioTrackType.ORIGINAL, direct(stream) ?: return@mapNotNull null)
         }.distinctBy { it.id }.take(32)
         fun add(stream: VideoStream, separate: Boolean) {
