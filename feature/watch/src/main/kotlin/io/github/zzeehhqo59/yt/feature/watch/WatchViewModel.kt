@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import androidx.media3.common.VideoSize
 import io.github.zzeehhqo59.yt.core.settings.PlaybackPreferences
+import io.github.zzeehhqo59.yt.core.settings.CaptionAppearance
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,6 +73,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var languageLoaded = false
     private var preferredAudioLanguage: String? = null
     private var preferredCaptionLanguage: String? = null
+    private val appearanceWrites = Channel<CaptionAppearance>(Channel.CONFLATED)
+    private var appearanceEdited = false
     private val languageWrites = Channel<Pair<String?, String?>>(Channel.CONFLATED)
 
     private val listener = object : Player.Listener {
@@ -116,6 +119,18 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     init {
         player.addListener(listener)
+        viewModelScope.launch {
+            val saved = preferences.readCaptionAppearance()
+            if (!appearanceEdited) mutable.update { it.copy(captionAppearance = saved) }
+            for (value in appearanceWrites) {
+                try { preferences.setCaptionAppearance(value) }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) {
+                    diagnostics.report(ErrorCode.SETTINGS_WRITE, Operation.WRITE_PLAYBACK_SETTINGS)
+                    mutable.update { it.copy(languageSaveFailed = true) }
+                }
+            }
+        }
         viewModelScope.launch {
             val saved = preferences.readSeekSeconds()
             if (!seekEdited) seekInterval.value = saved
@@ -203,7 +218,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         audioTracks = emptyList()
         captions = emptyList()
         mutable.value = WatchState(activeId = id, video = short, speed = mutable.value.speed,
-            preferredHeight = preferredHeight, qualitySaveFailed = mutable.value.qualitySaveFailed)
+            preferredHeight = preferredHeight, qualitySaveFailed = mutable.value.qualitySaveFailed, captionAppearance = mutable.value.captionAppearance)
         refreshed = false
         adaptiveFallback = false
         resolve(0, play = true, refresh = false, restore = !shortMode)
@@ -228,7 +243,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         refreshed = false
         adaptiveFallback = false
         mutable.value = WatchState(speed = mutable.value.speed, preferredHeight = preferredHeight,
-            qualitySaveFailed = mutable.value.qualitySaveFailed)
+            qualitySaveFailed = mutable.value.qualitySaveFailed, captionAppearance = mutable.value.captionAppearance)
         controller.stop()
     }
 
@@ -340,6 +355,13 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         seekWrites.trySend(seconds)
     }
 
+    fun selectCaptionAppearance(value: CaptionAppearance) {
+        if (value.size !in 75..175 || value.color !in listOf(-1, -256, -16711681) || value.background !in 0..100) return
+        appearanceEdited = true
+        mutable.update { it.copy(captionAppearance = value, languageSaveFailed = false) }
+        appearanceWrites.trySend(value)
+    }
+
     fun selectSpeed(speed: Float) {
         if (speed !in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) return
         mutable.update { it.copy(speed = speed) }
@@ -433,6 +455,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         qualityWrites.close()
         seekWrites.close()
         languageWrites.close()
+        appearanceWrites.close()
         player.removeListener(listener)
         controller.release()
         super.onCleared()
