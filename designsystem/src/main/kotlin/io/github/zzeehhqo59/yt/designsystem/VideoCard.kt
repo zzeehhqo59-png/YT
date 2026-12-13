@@ -26,13 +26,18 @@ data class VideoCardAction(val label: String, val enabled: Boolean = true, val r
 val LocalVideoCardActions = staticCompositionLocalOf<(VideoSummary) -> List<VideoCardAction>> { { emptyList() } }
 
 @Composable
-fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, open: () -> Unit) {
+fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, compact: Boolean = false, progress: Float? = null, open: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = open)
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(if (compact) Modifier.clip(MaterialTheme.shapes.medium) else Modifier).clickable(onClick = open)
                 .background(MaterialTheme.colorScheme.surfaceVariant)) {
                 AsyncImage(model = video.thumbnailUrl, contentDescription = null,
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                progress?.takeIf { it > 0f }?.let { fraction ->
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .4f))) {
+                        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                    }
+                }
                 video.durationSeconds?.takeIf { it > 0 }?.let { seconds ->
                     Surface(Modifier.align(Alignment.BottomEnd).padding(6.dp),
                         color = Color.Black.copy(alpha = 0.82f), shape = MaterialTheme.shapes.extraSmall) {
@@ -41,13 +46,13 @@ fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, open: () -> Unit
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 8.dp, end = 2.dp),
+            Row(Modifier.fillMaxWidth().padding(start = if (compact) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                 ChannelAvatar(video.channelAvatarUrl, video.channelName,
-                    size = 36.dp, onClick = video.channelUrl?.let { url -> { onChannel(url) } })
+                    size = if (compact) 28.dp else 36.dp, onClick = video.channelUrl?.let { url -> { onChannel(url) } })
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(video.title, Modifier.clickable(onClick = open),
-                        style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (video.membersOnly) Text(stringResource(R.string.video_members_only),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
