@@ -69,7 +69,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private fun videoEnabled() = !audioMode && (foreground || pip)
     private fun publishQueue() { mutableQueue.value = playQueue.items }
     private fun clearQueue() { playQueue.clear(); publishQueue(); prefetch.clear() }
-    private fun nextCandidate(): VideoSummary? = playQueue.items.firstOrNull()
+    fun upcoming(): VideoSummary? = playQueue.items.firstOrNull()
         ?: if (mutableAdvanced.value.autoplay && offlinePlan == null && !shortMode)
             playQueue.suggested(mutable.value.related, videoId) { recommendations.state.value?.allows(it) != false }
         else null
@@ -90,7 +90,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
     fun next() {
         if (shortMode || videoId == null) return
-        val video = playQueue.pop() ?: nextCandidate() ?: return
+        val video = playQueue.pop() ?: upcoming() ?: return
         publishQueue()
         prefetch.retain(video.id)
         startVideo(video.id, null, restore = false, keepAudioMode = true)
@@ -113,9 +113,16 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         val option = options.firstOrNull { it.id == mutable.value.selectedId }
             ?: QualitySelector.choose(playableOptions(), preferredHeight) ?: return
         audioMode = enabled
-        mutable.update { it.copy(audioOnly = enabled, audioChoices = (if (enabled) directAudio else audioTracks)
-            .map { track -> LanguageChoice(track.id, track.label, original = track.original) }) }
-        restartTracks(option)
+        val available = if (enabled) directAudio else audioTracks
+        val selected = available.firstOrNull { it.id == mutable.value.selectedAudioId }
+            ?: available.firstOrNull { it.id == manualAudioId }
+            ?: available.firstOrNull { it.original }
+        if (selected != null) preferredAudioLanguage = selected.language
+        if (!enabled && selected == null) manualAudioId = null
+        mutable.update { it.copy(audioOnly = enabled, selectedAudioId = selected?.id,
+            audioChoices = available.map { track -> LanguageChoice(track.id, track.label, original = track.original) }) }
+        val chosen = if (enabled) option else QualitySelector.choose(playableOptions(), preferredHeight) ?: option
+        restartTracks(chosen)
     }
     private var options = emptyList<PlaybackOption>()
     private var audioTracks = emptyList<PlaybackAudioTrack>()
@@ -171,12 +178,15 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             if (playbackState == Player.STATE_ENDED) {
                 history.save(mutable.value.video)
                 val endedId = videoId
-                if (!shortMode && mayPlay() && nextCandidate() != null) viewModelScope.launch {
+                if (!shortMode && mayPlay() && upcoming() != null) viewModelScope.launch {
                     if (videoId == endedId && player.playbackState == Player.STATE_ENDED && mayPlay()) next()
                 }
             }
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady && !mayPlay()) {
+                viewModelScope.launch { if (!mayPlay() && player.playWhenReady) controller.pause() }
+            }
             mutable.update { it.copy(playRequested = playWhenReady && player.playbackState != Player.STATE_ENDED) }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -210,7 +220,10 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         player.addListener(listener)
         viewModelScope.launch {
             val saved = preferences.readAdvanced()
-            if (!advancedEdited) mutableAdvanced.value = saved
+            if (!advancedEdited) {
+                mutableAdvanced.value = saved
+                if (!mayPlay()) { pendingPlay = false; controller.pause() }
+            }
             for (value in advancedWrites) {
                 try { preferences.setAdvanced(value); mutableAdvancedError.value = false }
                 catch (cancel: CancellationException) { throw cancel }
@@ -286,7 +299,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     history.save(mutable.value.video)
                     if (!shortMode && foreground && offlinePlan == null && player.duration > 0 &&
                         player.duration - controller.position in 1..30_000L) {
-                        nextCandidate()?.let { prefetch.schedule(it.id, Operation.RESOLVE_STREAM) }
+                        upcoming()?.let { prefetch.schedule(it.id, Operation.RESOLVE_STREAM) }
                     }
                 }
             }
@@ -350,6 +363,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         shortMode = short != null
         player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
+        resumeAfterConfiguration = false
         offlinePlan = offline
         audioMode = offline?.options?.firstOrNull()?.id == "offline-audio" || (keepAudioMode && audioMode && short == null)
         directAudio = emptyList()
@@ -375,6 +389,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         prefetch.clear()
         player.repeatMode = Player.REPEAT_MODE_OFF
         videoId = null
+        resumeAfterConfiguration = false
         offlinePlan = null
         clearQueue()
         audioMode = false
@@ -448,7 +463,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     private fun tryAdaptiveFallback(position: Long, play: Boolean): Boolean {
-        if (adaptiveFallback) return false
+        if (audioMode || adaptiveFallback) return false
         val current = options.firstOrNull { it.id == mutable.value.selectedId } ?: return false
         if (!QualitySelector.adaptive(current)) return false
         val fallback = QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = false)
@@ -592,6 +607,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     ?: availableAudio.firstOrNull { refresh && manualAudioId?.startsWith("native:") == true &&
                         preferredAudioLanguage != null && it.language == preferredAudioLanguage }
                     ?: availableAudio.firstOrNull { manualAudioId == null && it.original }
+                    ?: availableAudio.firstOrNull().takeIf { audioMode }
                 if (selectedAudio != null && manualAudioId != null) manualAudioId = selectedAudio.id
                 if (manualAudioId == null || selectedAudio != null) preferredAudioLanguage = selectedAudio?.language
                 val preferred = preferredCaptionLanguage
