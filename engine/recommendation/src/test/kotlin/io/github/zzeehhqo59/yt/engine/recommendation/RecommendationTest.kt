@@ -42,10 +42,12 @@ class RecommendationTest {
     @Test fun resetAndPauseExcludeOldSignalsWithoutErasingLibrary() {
         val row = HistoryRow(StoredVideo.from(v("a","one")), 59_000,60_000,now-1,true)
         val library = LibrarySnapshot(loaded=true,history=listOf(row))
-        val old = buildProfile(library,RecommendationSettings(),now)
+        val learned = mapOf("a" to LearnedVideo(row.video.summary(), row.watchedAt, row.completed))
+        val old = buildProfile(library,RecommendationSettings(learnedVideos = learned),now)
+        assertEquals(old, buildProfile(library.copy(history = emptyList()), RecommendationSettings(learnedVideos = learned), now))
         assertEquals(listOf("a"), old.seeds)
         assertTrue(old.watchRatio.isEmpty()) // resume position does not count as true viewing.
-        val reset = buildProfile(library,RecommendationSettings(resetAt=now),now)
+        val reset = buildProfile(library,RecommendationSettings(resetAt=now, learnedVideos=learned),now)
         assertFalse(reset.hasSignals)
         assertFalse(buildProfile(library,RecommendationSettings(enabled=false),now).hasSignals)
         assertEquals(1,library.history.size)
