@@ -10,7 +10,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import io.github.zzeehhqo59.yt.core.database.LibrarySnapshot
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -91,11 +90,6 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
         activeKey = key
         feed.open(key)
     }
-
-    private fun hasLibrarySignals(snapshot: LibrarySnapshot, cutoff: Long): Boolean = snapshot.loaded && (
-        snapshot.history.any { it.watchedAt > cutoff } || snapshot.saved.any { it.savedAt > cutoff } ||
-            snapshot.subscriptions.any { it.subscribedAt > cutoff } || snapshot.searches.any { it.searchedAt > cutoff } ||
-            snapshot.playlists.any { p -> p.videos.any { it.addedAt > cutoff } })
 
     fun refresh() {
         val before = activeKey
