@@ -203,7 +203,10 @@ class MainActivity : ComponentActivity() {
 
     private fun enterPip(watch: WatchViewModel) {
         if (!canPip(watch)) return
-        runCatching { enterPictureInPictureMode(pipParams(watch, false)) }
+        val entered = runCatching { enterPictureInPictureMode(pipParams(watch, false)) }.getOrDefault(false)
+        if (!entered) android.widget.Toast.makeText(this, if (resources.configuration.locales[0].language == "th")
+            "เปิดหน้าต่างลอยไม่ได้ โปรดตรวจการอนุญาตในตั้งค่าเครื่อง" else "PiP is unavailable. Check device settings.",
+            android.widget.Toast.LENGTH_SHORT).show()
     }
 
     override fun onUserLeaveHint() {
