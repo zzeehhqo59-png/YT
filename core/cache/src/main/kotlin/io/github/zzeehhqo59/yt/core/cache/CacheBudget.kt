@@ -18,7 +18,7 @@ data class CacheBudget(val total: Long, val home: Long, val subscriptions: Long,
         fun current(context: Context): CacheBudget {
             val dir = context.cacheDir
             val quota = runCatching {
-                val storage = context.getSystemService(StorageManager::class.java)
+                val storage = requireNotNull(context.getSystemService(StorageManager::class.java))
                 storage.getCacheQuotaBytes(storage.getUuidForPath(dir))
             }.getOrNull()
             return calculate(dir.usableSpace, quota)

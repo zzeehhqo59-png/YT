@@ -22,6 +22,7 @@ import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
+import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedViewModel
 import io.github.zzeehhqo59.yt.feature.watch.MiniPlayer
 import io.github.zzeehhqo59.yt.feature.watch.WatchScreen
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
@@ -31,6 +32,7 @@ import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
 internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                       onThemeChange: (ThemePreference) -> Unit, onClearDiagnostics: () -> Unit,
                       search: SearchViewModel, home: HomeViewModel, channel: ChannelViewModel,
+                      subscriptions: SubscriptionFeedViewModel,
                       library: LocalLibrary, watch: WatchViewModel, playback: WatchState,
                       onWindowMode: (PlaybackPresentation) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
@@ -179,7 +181,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 }
                 Destination.SHORTS -> ShortsScreen()
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
-                    SubscriptionLibrary(local, library, ::openChannel)
+                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel)
                 }
                 Destination.PROFILE -> when {
                     playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {

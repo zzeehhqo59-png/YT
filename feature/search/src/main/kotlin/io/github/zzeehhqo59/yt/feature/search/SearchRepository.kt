@@ -8,6 +8,8 @@ class SearchRepository(private val extractor: VideoExtractor) {
     private data class Cached(val page: VideoPage, val time: Long)
     private val cache = LinkedHashMap<String, Cached>(16, 0.75f, true)
 
+    fun trimMemory() { synchronized(cache) { cache.clear() } }
+
     suspend fun search(query: String, continuation: String? = null, refresh: Boolean = false): VideoPage {
         if (continuation != null) return extractor.search(query, continuation)
         if (!refresh) synchronized(cache) {

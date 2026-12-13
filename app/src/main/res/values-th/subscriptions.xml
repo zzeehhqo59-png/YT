@@ -1,0 +1,18 @@
+<resources>
+    <string name="sub_feed">ฟีด</string>
+    <string name="sub_channels">ช่อง</string>
+    <string name="sub_all">ทั้งหมด</string>
+    <string name="sub_new_group">สร้างกลุ่ม</string>
+    <string name="sub_edit_group">แก้ไขกลุ่ม</string>
+    <string name="sub_group_name">ชื่อกลุ่ม</string>
+    <string name="sub_save_group">บันทึก</string>
+    <string name="sub_delete_group">ลบกลุ่ม</string>
+    <string name="sub_delete_confirm">ลบเฉพาะกลุ่มนี้หรือไม่ ช่องที่ติดตามจะยังอยู่</string>
+    <string name="sub_empty">ยังไม่มีช่องในฟีดนี้ ติดตามช่องหรือแก้ไขกลุ่มก่อน</string>
+    <string name="sub_checked">ตรวจแล้ว %1$d / %2$d ช่อง</string>
+    <string name="sub_cached">มีรายการจากแคช</string>
+    <string name="sub_failed">โหลดข้อมูลไม่สำเร็จ %1$d ช่อง</string>
+    <string name="sub_no_videos">ไม่พบวิดีโอในช่องที่ตรวจแล้ว</string>
+    <string name="sub_more">โหลดช่องหรือวิดีโอเพิ่มเติม</string>
+    <string name="sub_backup_groups">กลุ่มช่องที่ติดตาม: %1$d</string>
+</resources>
