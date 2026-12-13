@@ -346,8 +346,18 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         restartTracks(option)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun selectCaption(id: String?) {
         if (!languageLoaded || mutable.value.phase != WatchPhase.READY || options.isEmpty()) return
+        if (captions.isEmpty() && (id == null || id.startsWith("native-cc:"))) {
+            val choice = nativeCaptionChoices(player).firstOrNull { it.id == id }
+            if (id != null && choice == null) return
+            chooseNativeCaption(player, choice)
+            preferredCaptionLanguage = choice?.language
+            mutable.update { it.copy(selectedCaptionId = null, languageSaveFailed = false) }
+            languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
+            return
+        }
         val track = captions.firstOrNull { it.id == id }
         if (id != null && track == null) return
         if (mutable.value.selectedCaptionId == id) return
@@ -446,7 +456,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 PlaybackOption(option.id, option.height, option.kind, option.videoUrl, audio.url) else option
             val caption = captions.firstOrNull { it.id == mutable.value.selectedCaptionId }
             controller.prepare(actual, position, foreground && play, mutable.value.speed, preferredHeight, caption,
-                preferredAudioLanguage)
+                preferredAudioLanguage, preferredCaptionLanguage)
         } catch (failure: Exception) {
             if (!tryAdaptiveFallback(position, play)) fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
         }
