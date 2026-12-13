@@ -20,6 +20,8 @@ class SearchViewModel(private val repository: SearchRepository, private val diag
     val state = mutable.asStateFlow()
     private var job: Job? = null
 
+    fun trimMemory() { repository.trimMemory() }
+
     fun editQuery(value: String) { mutable.update { it.copy(input = value.take(300)) } }
 
     fun submit() {

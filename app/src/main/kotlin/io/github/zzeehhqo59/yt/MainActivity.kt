@@ -20,14 +20,14 @@ import io.github.zzeehhqo59.yt.core.settings.ThemePreferences
 import io.github.zzeehhqo59.yt.designsystem.YtTheme
 import io.github.zzeehhqo59.yt.feature.home.ChannelViewModel
 import io.github.zzeehhqo59.yt.feature.home.HomeViewModel
-import io.github.zzeehhqo59.yt.feature.home.HomeFeedCache
-import java.io.File
+import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedViewModel
 import io.github.zzeehhqo59.yt.feature.search.SearchRepository
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
 
 class MainActivity : ComponentActivity() {
     private lateinit var watch: WatchViewModel
+    private var trimCaches: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,8 +49,12 @@ class MainActivity : ComponentActivity() {
                 SearchViewModel(SearchRepository(AppGraph.extractor), vm.diagnostics, library::recordSearch)
             }
             val home = viewModel<HomeViewModel> { HomeViewModel(AppGraph.extractor, vm.diagnostics,
-                HomeFeedCache(File(applicationContext.cacheDir, "yt-home-v1"))) }
+                AppGraph.cache(applicationContext).home) }
             val channel = viewModel<ChannelViewModel> { ChannelViewModel(AppGraph.extractor, vm.diagnostics) }
+            val subscriptions = viewModel<SubscriptionFeedViewModel> {
+                SubscriptionFeedViewModel(AppGraph.extractor, AppGraph.cache(applicationContext).subscriptions, vm.diagnostics)
+            }
+            SideEffect { trimCaches = { home.trimMemory(); channel.trimMemory(); search.trimMemory(); subscriptions.trimMemory() } }
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
             val playback by watch.state.collectAsStateWithLifecycle()
@@ -64,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.DARK -> true
             }
             YtTheme(dark) {
-                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel,
+                AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
                     library, watch, playback, ::applyPlaybackWindow)
             }
         }
@@ -86,6 +90,17 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (::watch.isInitialized) watch.setForeground(true)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) trimCaches?.invoke()
+    }
+
+    override fun onDestroy() {
+        trimCaches = null
+        super.onDestroy()
     }
 
     override fun onStop() {
