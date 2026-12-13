@@ -1,4 +1,16 @@
 <resources>
     <string name="home_title">หน้าแรก</string>
     <string name="home_status">ฟีดวิดีโอจะแสดงเมื่อเชื่อมระบบดึงข้อมูลแล้ว ไม่มีวิดีโอจำลอง</string>
+    <string name="channel_v2_about">คำอธิบาย</string>
+    <string name="channel_v2_details">ข้อมูลเพิ่มเติม</string>
+    <string name="channel_v2_more">...เพิ่มเติม</string>
+    <string name="channel_v2_search">ค้นหา</string>
+    <string name="channel_v2_menu">ตัวเลือกเพิ่มเติม</string>
+    <string name="channel_v2_share">แชร์</string>
+    <string name="channel_v2_home">หน้าแรก</string>
+    <string name="channel_v2_shorts">Shorts</string>
+    <string name="channel_v2_live">ไลฟ์สด</string>
+    <string name="channel_v2_verified">ช่องที่ได้รับการยืนยัน</string>
+    <string name="channel_v2_back">ย้อนกลับ</string>
+    <string name="channel_v2_featured">เนื้อหาล่าสุดจากช่องนี้</string>
 </resources>
