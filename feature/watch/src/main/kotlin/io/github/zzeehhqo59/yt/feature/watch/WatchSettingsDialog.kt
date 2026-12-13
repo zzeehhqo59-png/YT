@@ -49,7 +49,7 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
     val preferredLabel = state.preferredHeight?.let { "${it}p" } ?: stringResource(R.string.watch_auto)
     val actual = state.actualHeight ?: current?.height
     val actualLabel = actual?.let { "${it}p" } ?: "—"
-    val canSelect = state.choices.isNotEmpty() && state.phase != WatchPhase.RESOLVING
+    val canSelect = !state.audioOnly && state.choices.isNotEmpty() && state.phase != WatchPhase.RESOLVING
     AlertDialog(onDismissRequest = close,
         title = { Text(stringResource(when (page) { 1 -> R.string.watch_quality; 2 -> R.string.watch_speed; 3 -> R.string.watch_audio_tracks; 4 -> R.string.watch_captions; else -> R.string.watch_settings })) },
         text = {
@@ -61,15 +61,15 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
                         if (state.audioChoices.size > 1 || manifestAudio.isNotEmpty()) SettingsRow(stringResource(R.string.watch_audio_tracks),
                             manifestAudio.firstOrNull { it.selected }?.label ?: state.audioChoices.firstOrNull { it.id == state.selectedAudioId }?.label ?: stringResource(R.string.watch_audio_default),
                             state.phase == WatchPhase.READY) { page = 3 }
-                        if (state.captionChoices.isNotEmpty() || manifestCaptions.isNotEmpty()) SettingsRow(stringResource(R.string.watch_captions),
+                        if (!state.audioOnly && (state.captionChoices.isNotEmpty() || manifestCaptions.isNotEmpty())) SettingsRow(stringResource(R.string.watch_captions),
                             manifestCaptions.firstOrNull { it.selected }?.label ?: state.captionChoices.firstOrNull { it.id == state.selectedCaptionId }?.label ?: stringResource(R.string.watch_cc_off),
                             state.phase == WatchPhase.READY) { page = 4 }
-                        Text(stringResource(R.string.watch_current_quality, actualLabel),
+                        Text(if (state.audioOnly) stringResource(R.string.watch_audio_only) else stringResource(R.string.watch_current_quality, actualLabel),
                             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (state.preferredHeight != null && actual != null && actual != state.preferredHeight) Text(
+                        if (!state.audioOnly && state.preferredHeight != null && actual != null && actual != state.preferredHeight) Text(
                             stringResource(R.string.watch_quality_fallback, preferredLabel), style = MaterialTheme.typography.bodySmall)
-                        if (state.preferredHeight == null && !adaptive && current != null) Text(
+                        if (!state.audioOnly && state.preferredHeight == null && !adaptive && current != null) Text(
                             stringResource(R.string.watch_auto_fixed), style = MaterialTheme.typography.bodySmall)
                     }
                     1 -> {
