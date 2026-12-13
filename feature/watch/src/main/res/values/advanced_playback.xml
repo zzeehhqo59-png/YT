@@ -1,0 +1,6 @@
+<resources>
+    <string name="watch_audio_only">Audio only</string>
+    <string name="watch_pip">Picture-in-picture</string>
+    <string name="watch_play_next">Play next</string>
+    <string name="watch_add_queue">Add to queue</string>
+</resources>
