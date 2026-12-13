@@ -63,7 +63,12 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             controls = false
         }
     }
-    Box(modifier.graphicsLayer { translationY = translation }.background(Color.Black), contentAlignment = Alignment.Center) {
+    val swipeModifier = Modifier.playerVerticalSwipe(controls, swipe = { down ->
+        if (down) { if (fullscreen) full() else minimize() }
+        else if (!fullscreen) full()
+    }, drag = { dragOffset = it })
+    Box(modifier.then(swipeModifier).background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().graphicsLayer { translationY = translation }, contentAlignment = Alignment.Center) {
         AndroidView(factory = { context ->
             PlayerView(context).apply {
                 useController = false
@@ -86,11 +91,7 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
                         seek(target)
                     }
                 }
-            },
-            swipe = { down ->
-                if (down) { if (fullscreen) full() else minimize() }
-                else if (!fullscreen) full()
-            }, drag = { dragOffset = it })
+            })
         if (controls) {
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
                 Color.Black.copy(alpha = .65f), Color.Transparent, Color.Black.copy(alpha = .75f)))))
@@ -126,6 +127,7 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             LinearProgressIndicator(progress = { (position.toDouble() / duration).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp),
                 color = Color(0xFFFF0033), trackColor = Color.White.copy(alpha = .25f))
+        }
         }
         if (skipDelta != 0) Surface(
             modifier = Modifier.align(if (skipDelta > 0) Alignment.CenterEnd else Alignment.CenterStart).padding(12.dp),
