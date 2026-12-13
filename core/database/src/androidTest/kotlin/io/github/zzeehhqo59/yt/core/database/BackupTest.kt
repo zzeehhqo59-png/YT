@@ -24,6 +24,20 @@ class BackupTest {
         val bytes = ByteArrayOutputStream().also { BackupCodec.write(backup, it) }.toByteArray()
         assertEquals(backup, BackupCodec.read(ByteArrayInputStream(bytes)))
     }
+    @Test fun dislikeRoundTripAndNewerReactionWins() = runBlocking {
+        val dislike = backup.copy(saved = listOf(SavedRow(video, SavedKind.DISLIKE.name, 3)))
+        val bytes = ByteArrayOutputStream().also { BackupCodec.write(dislike, it) }.toByteArray()
+        assertEquals(dislike, BackupCodec.read(ByteArrayInputStream(bytes)))
+        val db = Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext, YtDatabase::class.java).build()
+        try {
+            val transactions = BackupTransactions(db)
+            transactions.merge(backup)
+            transactions.merge(dislike)
+            transactions.merge(backup)
+            assertEquals(SavedKind.DISLIKE.name, transactions.snapshot().saved.single().kind)
+        } finally { db.close() }
+    }
+
     @Test fun invalidFormatRejected() {
         val error = runCatching { BackupCodec.read(ByteArrayInputStream("""{"format":"other","version":1}""".toByteArray())) }
         assertTrue(error.isFailure)

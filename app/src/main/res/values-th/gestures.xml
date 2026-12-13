@@ -1,0 +1,7 @@
+<resources>
+    <string name="local_dislike">ไม่ชอบ</string>
+    <string name="gesture_settings">การควบคุมวิดีโอ</string>
+    <string name="gesture_double_tap">แตะสองครั้งเพื่อข้าม</string>
+    <string name="gesture_seconds">%1$d วินาที</string>
+    <string name="gesture_save_failed">บันทึกระยะข้ามไม่สำเร็จ</string>
+</resources>

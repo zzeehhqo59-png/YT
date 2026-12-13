@@ -14,9 +14,9 @@ internal object HomeRanker {
         val ranked = candidates.filter { settings.allows(it.video) }.distinctBy { it.video.id }.map { c ->
             val v = c.video
             val keys = v.channelKeys()
-            fun best(map: Map<String, Double>) = keys.maxOfOrNull { map[it] ?: 0.0 } ?: 0.0
+            fun best(map: Map<String, Double>) = keys.mapNotNull { map[it] }.maxByOrNull { kotlin.math.abs(it) } ?: 0.0
             val terms = words(v.title)
-            val topic = terms.map { profile.terms[it] ?: 0.0 }.sortedDescending().take(4).sum()
+            val topic = terms.mapNotNull { profile.terms[it] }.sortedByDescending { kotlin.math.abs(it) }.take(4).sum()
             val interest = affinity(topic)
             val satisfaction = affinity(best(profile.satisfaction))
             val watch = affinity(best(profile.watchRatio) * 8)
@@ -32,7 +32,7 @@ internal object HomeRanker {
                 CandidateSource.SUBSCRIPTION -> 65.0
                 else -> 50.0
             }
-            val penalty = if (v.id in profile.watched) 18.0 else 0.0
+            val penalty = if (v.id in profile.disliked) 40.0 else if (v.id in profile.watched) 18.0 else 0.0
             c to RecommendationFormula.home(interest, satisfaction, watch, channel, fresh, context, popularity, penalty)
         }.sortedWith(compareByDescending<Pair<Candidate, Double>> { it.second }.thenBy { it.first.video.id }).toMutableList()
         val output = mutableListOf<Candidate>()

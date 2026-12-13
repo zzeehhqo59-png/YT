@@ -27,6 +27,7 @@ import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
 
 class MainActivity : ComponentActivity() {
     private lateinit var watch: WatchViewModel
+    private var windowMode = PlaybackPresentation.MINI
     private var trimCaches: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,14 +69,23 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.LIGHT -> false
                 ThemePreference.DARK -> true
             }
+            SideEffect { applyBarContrast(dark) }
             YtTheme(dark) {
                 AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
-                    library, watch, playback, ::applyPlaybackWindow, recommendations)
+                    library, watch, playback, { mode -> applyPlaybackWindow(mode); applyBarContrast(dark) }, recommendations)
             }
         }
     }
 
+    private fun applyBarContrast(dark: Boolean) {
+        val insets = WindowCompat.getInsetsController(window, window.decorView)
+        val lightBackground = !dark && windowMode != PlaybackPresentation.FULLSCREEN
+        insets.isAppearanceLightStatusBars = lightBackground
+        insets.isAppearanceLightNavigationBars = lightBackground
+    }
+
     private fun applyPlaybackWindow(mode: PlaybackPresentation) {
+        windowMode = mode
         val orientation = when (mode) {
             PlaybackPresentation.FULLSCREEN -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             PlaybackPresentation.WATCH -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT

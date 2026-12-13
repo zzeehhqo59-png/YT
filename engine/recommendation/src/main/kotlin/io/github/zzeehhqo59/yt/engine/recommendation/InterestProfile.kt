@@ -14,9 +14,10 @@ internal data class InterestProfile(
     val watched: Set<String>,
     val seeds: List<String>,
     val subscriptions: List<String>,
-    val queries: List<String>
+    val queries: List<String>,
+    val disliked: Set<String> = emptySet()
 ) {
-    val hasSignals get() = seeds.isNotEmpty() || subscriptions.isNotEmpty() || queries.isNotEmpty()
+    val hasSignals get() = seeds.isNotEmpty() || subscriptions.isNotEmpty() || queries.isNotEmpty() || disliked.isNotEmpty()
 }
 
 internal fun words(text: String): Set<String> {
@@ -43,6 +44,7 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
     val watched = linkedSetOf<String>()
     val watchCounts = mutableMapOf<String, Int>()
     val seeds = linkedMapOf<String, Double>()
+    val disliked = linkedSetOf<String>()
     fun recent(at: Long) = at > settings.resetAt && at <= now
     fun add(map: MutableMap<String, Double>, key: String, weight: Double) {
         map[key] = (map[key] ?: 0.0) + weight
@@ -52,7 +54,7 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
         val decayed = RecommendationFormula.decay(weight, at, now)
         v.channelKeys().forEach { add(channels, it, decayed) }
         words(v.title).forEach { add(terms, it, decayed) }
-        add(seeds, v.id, decayed)
+        if (weight > 0) add(seeds, v.id, decayed)
     }
     if (settings.enabled && library.loaded) {
         library.history.take(250).forEach { row ->
@@ -72,7 +74,12 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
         library.saved.take(250).forEach { row ->
             val v = row.video.summary()
             if (recent(row.savedAt) && settings.allows(v)) {
-                val weight = if (row.kind == "LIKE") 8.0 else 5.0
+                val weight = when (row.kind) {
+                    "LIKE" -> 8.0
+                    "DISLIKE" -> -8.0
+                    else -> 5.0
+                }
+                if (row.kind == "DISLIKE") disliked.add(v.id)
                 video(v, weight, row.savedAt)
                 v.channelKeys().forEach { add(satisfaction, it, RecommendationFormula.decay(weight, row.savedAt, now)) }
             }
@@ -92,10 +99,10 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
     }.take(20).map { it.id } else emptyList()
     val queries = if (settings.enabled && library.loaded) library.searches.filter { recent(it.searchedAt) }
         .map { it.query.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
-    val inferredQuery = terms.entries.sortedByDescending { it.value }.take(3).joinToString(" ") { it.key }
+    val inferredQuery = terms.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(3).joinToString(" ") { it.key }
     val topicQueries = if (queries.isEmpty() && inferredQuery.isNotBlank()) listOf(inferredQuery) else queries
     return InterestProfile(channels, terms, satisfaction, watch.mapValues { (key, sum) -> sum / (watchCounts[key] ?: 1) }, watched,
-        seeds.entries.sortedByDescending { it.value }.take(20).map { it.key }, subscriptions, topicQueries)
+        seeds.entries.filter { it.key !in disliked }.sortedByDescending { it.value }.take(20).map { it.key }, subscriptions, topicQueries, disliked)
 }
 
-internal fun affinity(weight: Double) = (50.0 + 50.0 * (1.0 - exp(-weight.coerceAtLeast(0.0) / 12.0)))
+internal fun affinity(weight: Double) = (50.0 + 50.0 * kotlin.math.sign(weight) * (1.0 - exp(-kotlin.math.abs(weight) / 12.0)))

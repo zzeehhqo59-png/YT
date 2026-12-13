@@ -24,7 +24,18 @@ internal class BackupTransactions(private val database: YtDatabase) {
         for (row in backup.saved) {
             val key = row.video.id to row.kind
             val old = saved[key]
-            if (old == null || row.savedAt > old.savedAt) {
+            val opposite = when (row.kind) {
+                SavedKind.LIKE.name -> SavedKind.DISLIKE.name
+                SavedKind.DISLIKE.name -> SavedKind.LIKE.name
+                else -> null
+            }?.let { row.video.id to it }
+            val conflicting = opposite?.let { saved[it] }
+            if ((old == null || row.savedAt > old.savedAt) &&
+                (conflicting == null || row.savedAt > conflicting.savedAt)) {
+                if (opposite != null) {
+                    dao.removeSaved(opposite.first, opposite.second)
+                    saved.remove(opposite)
+                }
                 dao.saveVideo(row); saved[key] = row
             }
         }

@@ -1,6 +1,6 @@
 package io.github.zzeehhqo59.yt.core.database
 
-enum class SavedKind { LIKE, WATCH_LATER }
+enum class SavedKind { LIKE, WATCH_LATER, DISLIKE }
 enum class LibrarySection { HISTORY, LIKES, LATER }
 
 data class LibrarySnapshot(

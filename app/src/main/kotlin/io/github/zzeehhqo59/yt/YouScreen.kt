@@ -71,25 +71,17 @@ internal fun YouScreen(snapshot: LibrarySnapshot, library: LocalLibrary, setting
                 }
             }
         }
-        item(key = "quick-actions") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                YouShortcut(R.string.local_later, R.drawable.you_later,
-                    snapshot.saved.count { it.kind == SavedKind.WATCH_LATER.name }, snapshot.loaded,
-                    Modifier.weight(1f)) { section(LibrarySection.LATER) }
-                YouShortcut(R.string.local_likes, R.drawable.you_like,
-                    snapshot.saved.count { it.kind == SavedKind.LIKE.name }, snapshot.loaded,
-                    Modifier.weight(1f)) { section(LibrarySection.LIKES) }
-            }
-        }
         item(key = "playlist-heading") {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.playlist_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 PlaylistAddButton(snapshot.loaded) { creating = true }
             }
         }
-        if (snapshot.loaded && snapshot.playlists.isEmpty()) item(key = "empty-playlists") {
-            Text(stringResource(R.string.playlist_empty), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        item(key = "builtin-later") {
+            BuiltinPlaylist(snapshot, SavedKind.WATCH_LATER, R.string.local_later, R.drawable.you_later) { section(LibrarySection.LATER) }
+        }
+        item(key = "builtin-likes") {
+            BuiltinPlaylist(snapshot, SavedKind.LIKE, R.string.local_likes, R.drawable.you_like) { section(LibrarySection.LIKES) }
         }
         items(snapshot.playlists, key = { "playlist:" + it.playlist.id }) { item ->
             Row(Modifier.fillMaxWidth().clickable { playlists(item.playlist.id) }.padding(horizontal = 16.dp),
@@ -115,14 +107,21 @@ private fun YouSectionHeader(title: Int, all: () -> Unit) {
 }
 
 @Composable
-private fun YouShortcut(title: Int, icon: Int, count: Int, loaded: Boolean, modifier: Modifier, open: () -> Unit) {
-    Surface(onClick = open, modifier = modifier, shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(14.dp).heightIn(min = 80.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(icon), contentDescription = null)
-            Text(stringResource(title), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (loaded) stringResource(R.string.playlist_count, count) else "—",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+private fun BuiltinPlaylist(snapshot: LibrarySnapshot, kind: SavedKind, title: Int, icon: Int, open: () -> Unit) {
+    val videos = snapshot.saved.filter { it.kind == kind.name }
+    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val cover = Modifier.width(104.dp).aspectRatio(16f / 9f)
+        val url = videos.firstOrNull()?.video?.thumbnailUrl
+        if (url != null) PlaylistCover(url, cover)
+        else Surface(cover, shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
+            Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), contentDescription = null) }
         }
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+            Text(if (snapshot.loaded) stringResource(R.string.playlist_count, videos.size) else "—",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(48.dp))
     }
 }

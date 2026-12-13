@@ -13,7 +13,7 @@ object BackupCodec {
     const val MAX_BYTES = 16 * 1024 * 1024
     private const val MAX_ROWS = 20_000
     private const val FORMAT = "yt-local-library"
-    private const val VERSION = 3
+    private const val VERSION = 4
 
     fun write(backup: LibraryBackup, output: OutputStream) {
         require(backup.count <= MAX_ROWS)
@@ -132,7 +132,7 @@ object BackupCodec {
             },
             rows(saved) { row ->
                 val kind = row.string("kind", 32)
-                require(kind in SavedKind.entries.map { it.name })
+                require(kind in SavedKind.entries.map { it.name } && (version >= 4L || kind != SavedKind.DISLIKE.name))
                 SavedRow(decodeVideo(row.getJSONObject("video")), kind, row.number("savedAt"))
             },
             rows(subscriptions) { row ->
