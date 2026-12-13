@@ -32,6 +32,7 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation(project(":core:cache"))
     coreLibraryDesugaring(libs.desugar.nio)
     implementation(project(":core:model"))
     implementation(project(":core:database"))

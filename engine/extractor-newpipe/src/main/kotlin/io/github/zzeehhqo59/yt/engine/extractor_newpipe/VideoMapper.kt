@@ -18,7 +18,8 @@ internal class VideoMapper(private val service: StreamingService) {
                     viewCount = item.viewCount.takeIf { it >= 0 },
                     isShort = item.isShortFormContent,
                     publishedLabel = item.textualUploadDate,
-                    channelUrl = item.uploaderUrl, channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url
+                    channelUrl = item.uploaderUrl, channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url,
+                    publishedAtMillis = item.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli()
                 )
             } catch (_: org.schabi.newpipe.extractor.exceptions.ParsingException) {
                 null
@@ -30,6 +31,7 @@ internal class VideoMapper(private val service: StreamingService) {
         channelName = info.uploaderName.orEmpty(), thumbnailUrl = info.thumbnails.lastOrNull()?.url,
         durationSeconds = info.duration.takeIf { it >= 0 }, viewCount = info.viewCount.takeIf { it >= 0 },
         publishedLabel = info.textualUploadDate,
-        channelUrl = info.uploaderUrl, channelAvatarUrl = info.uploaderAvatars.lastOrNull()?.url
+        channelUrl = info.uploaderUrl, channelAvatarUrl = info.uploaderAvatars.lastOrNull()?.url,
+        publishedAtMillis = info.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli()
     )
 }
