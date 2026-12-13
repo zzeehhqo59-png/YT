@@ -86,7 +86,16 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
                     if (feed.loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     else Text(stringResource(if (ids.isEmpty()) R.string.sub_empty else R.string.sub_no_videos), Modifier.padding(16.dp))
                 }
-                items(feed.items, key = { it.id }) { video -> VideoCard(video, channel) { open(video) } }
+                items(feed.items, key = { it.id }) { video ->
+                    val owner = channels.firstOrNull { row ->
+                        video.channelUrl?.trimEnd('/')?.let { url ->
+                            url.substringAfterLast('/') == row.id
+                        } == true
+                    }
+                    val enriched = if (video.channelAvatarUrl.isNullOrBlank() && owner != null)
+                        video.copy(channelAvatarUrl = owner.avatarUrl) else video
+                    VideoCard(enriched, channel) { open(enriched) }
+                }
                 if (feed.hasMore) item {
                     OutlinedButton(onClick = vm::more, enabled = !feed.loading,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text(stringResource(R.string.sub_more)) }
