@@ -34,13 +34,8 @@ internal class FeedController(
     private val diskLock = Mutex()
 
     fun open(value: String) {
-        if (key == value) {
-            val cached = cache[value]
-            val current = mutable.value
-            if (!current.loading && !current.loadingMore && current.error == null &&
-                (cached == null || !fresh(cached))) refresh()
-            return
-        }
+        // Re-entering a visible destination is not a refresh request.
+        if (key == value) return
         job?.cancel()
         key = value
         failedMore = false
