@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,10 +116,11 @@ private fun RelatedVideo(video: VideoSummary, open: () -> Unit, add: ((Boolean) 
         }
         if (add != null && !video.membersOnly) {
             var menu by remember(video.id) { mutableStateOf(false) }
+            val queueLabel = stringResource(R.string.watch_add_queue)
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
                     Text("⋮", style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { contentDescription = "Queue options" })
+                        modifier = Modifier.semantics { contentDescription = queueLabel })
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.watch_play_next)) }, onClick = { menu = false; add(true) })
