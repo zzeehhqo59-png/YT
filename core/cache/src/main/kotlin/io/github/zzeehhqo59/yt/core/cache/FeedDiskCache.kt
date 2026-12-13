@@ -140,13 +140,14 @@ class FeedDiskCache(private val directory: File, private val maxEntries: Int = C
         nullable(v.channelUrl, 2048)
         nullable(v.channelAvatarUrl, 2048)
         number(v.publishedAtMillis)
+        writeBoolean(v.membersOnly)
     }
 
     private fun DataInputStream.video(): VideoSummary {
         val id = readUTF()
         if (!ID.matches(id)) throw IOException("Invalid video ID")
         return VideoSummary(id, readUTF(), readUTF(), nullable(), number(), number(),
-            readBoolean(), nullable(), nullable(), nullable(), number())
+            readBoolean(), nullable(), nullable(), nullable(), number(), readBoolean())
     }
 
     private fun DataOutputStream.nullable(value: String?, limit: Int) {
@@ -159,7 +160,7 @@ class FeedDiskCache(private val directory: File, private val maxEntries: Int = C
     private fun DataInputStream.number(): Long? = readLong().takeIf { it >= 0L }
 
     companion object {
-        private const val MAGIC = 0x59544602
+        private const val MAGIC = 0x59544603
         const val MAX_BYTES = 192 * 1024
         const val MAX_ITEMS = CachePolicy.MAX_ITEMS
         const val MAX_ENTRIES = CachePolicy.HOME_KEYS

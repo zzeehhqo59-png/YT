@@ -1,0 +1,11 @@
+<resources>
+    <string name="takeout_title">Google Takeout</string>
+    <string name="takeout_privacy">Import YouTube history, subscriptions, saved videos, playlists and music from ZIP archives on this device. No account or upload is required.</string>
+    <string name="takeout_select">Select Takeout ZIP files</string>
+    <string name="takeout_confirm">Review Takeout import</string>
+    <string name="takeout_skipped">Files read: %1$d · Files skipped: %2$d · Rows skipped: %3$d</string>
+    <string name="takeout_merge">Existing local data is preserved. Only new records are added. Search history retains the latest 100 queries. Play history has no reliable watch duration.</string>
+    <string name="takeout_empty">No supported data was found. Include the ZIP parts containing actual YouTube data, not only the archive index.</string>
+    <string name="takeout_invalid">Could not read this archive. Check the ZIP format, file size or export language.</string>
+    <string name="takeout_imported">Takeout data merged into your local library.</string>
+</resources>

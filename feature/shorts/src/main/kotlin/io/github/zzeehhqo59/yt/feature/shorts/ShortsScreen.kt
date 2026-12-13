@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import io.github.zzeehhqo59.yt.feature.watch.R as WatchR
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -21,8 +23,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
 import io.github.zzeehhqo59.yt.feature.watch.WatchPhase
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
+import io.github.zzeehhqo59.yt.feature.watch.applyCaptionAppearance
+import io.github.zzeehhqo59.yt.feature.watch.messageResource
 import kotlinx.coroutines.delay
 
 /** Only the settled clip owns the video surface. Neighboring pages are images, not players. */
@@ -32,6 +37,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
                  open: (VideoSummary, Boolean) -> Unit, prefetch: (String) -> Unit,
                  toggle: () -> Unit, more: () -> Unit, refresh: () -> Unit,
                  onNoClip: () -> Unit,
+                 onChannel: (String) -> Unit, onSettings: () -> Unit = {}, onDescription: () -> Unit = {},
                  actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val items = feed.items
     if (items.isEmpty()) {
@@ -73,13 +79,16 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { i -> items[i].id }) { page ->
             val video = items[page]
             val active = page == index && playback.activeId == video.id
-            ShortPage(video, active, playback, player, toggle, actions)
+            ShortPage(video, active, playback, player, toggle, onChannel, onDescription, actions)
+        }
+        IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+            Icon(painterResource(WatchR.drawable.watch_gear), contentDescription = stringResource(WatchR.string.watch_settings), tint = Color.White)
         }
         if (index >= items.lastIndex - 1) {
-            if (feed.loading) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(16.dp).size(24.dp),
+            if (feed.loading) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 16.dp).size(24.dp),
                 color = Color.White, strokeWidth = 2.dp)
             else if (index == items.lastIndex || feed.error != null) {
-                Column(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                Column(Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 8.dp),
                     horizontalAlignment = Alignment.End) {
                     FilledTonalButton(onClick = if (feed.exhausted) refresh else more) {
                         Text(stringResource(when {
@@ -99,7 +108,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState, player: Player,
-                      toggle: () -> Unit, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
+                      toggle: () -> Unit, onChannel: (String) -> Unit, onDescription: () -> Unit, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val ready = active && playback.phase == WatchPhase.READY
     var progress by remember(video.id) { mutableFloatStateOf(0f) }
     LaunchedEffect(active, ready) {
@@ -117,23 +126,30 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                 PlayerView(context).apply {
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    subtitleView?.setBottomPaddingFraction(.22f)
                     this.player = player
                 }
-            }, update = { it.player = player }, onReset = null, onRelease = { it.player = null },
+            }, update = { it.player = player; applyCaptionAppearance(it, playback) }, onReset = null, onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize())
             Box(Modifier.matchParentSize().clickable(onClick = toggle))
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(180.dp)
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f)))))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(128.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .82f)))))
         Text(stringResource(R.string.shorts_title), color = Color.White, style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 92.dp, bottom = 20.dp),
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 68.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(video.channelName, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(video.title, color = Color.White, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChannelAvatar(video.channelAvatarUrl, video.channelName, size = 32.dp, onClick = video.channelUrl?.let { url -> { onChannel(url) } })
+                Text(video.channelName, color = Color.White, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).then(video.channelUrl?.let { url -> Modifier.clickable { onChannel(url) } } ?: Modifier))
+            }
+            Text(video.title, color = Color.White, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = if (active && playback.description != null) Modifier.clickable(onClick = onDescription) else Modifier)
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             actions(video)
         }
         if (active && playback.phase in setOf(WatchPhase.RESOLVING, WatchPhase.PREPARING))
@@ -144,9 +160,10 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
         if (active && playback.error != null) {
             Surface(Modifier.align(Alignment.Center).padding(24.dp), shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.shorts_error))
-                    Text(playback.error?.code.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = toggle) { Text(stringResource(R.string.shorts_retry)) }
+                    playback.error?.let { error ->
+                        Text(stringResource(error.messageResource()))
+                        if (error.restriction == null) Button(onClick = toggle) { Text(stringResource(R.string.shorts_retry)) }
+                    }
                 }
             }
         }

@@ -28,7 +28,7 @@ dependencies {
     implementation(project(":designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:database"))
-    implementation(project(":core:settings"))
+    api(project(":core:settings"))
     implementation(project(":core:diagnostics"))
     implementation(project(":engine:extractor-api"))
     implementation(project(":engine:playback"))

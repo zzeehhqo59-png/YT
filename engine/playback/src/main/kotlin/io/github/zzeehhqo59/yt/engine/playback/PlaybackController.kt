@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.zzeehhqo59.yt.core.model.PlaybackOption
+import io.github.zzeehhqo59.yt.core.model.PlaybackCaption
 
 /** Main-thread owner of one player. A view never owns a decoder or stream URL. */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -23,15 +24,20 @@ class PlaybackController(context: Context) {
     val seekable: Boolean get() = exo.isCurrentMediaItemSeekable
 
     fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float,
-                preferredHeight: Int? = null) {
+                preferredHeight: Int? = null, caption: PlaybackCaption? = null, preferredAudioLanguage: String? = null, preferredCaptionLanguage: String? = null) {
         // Reset any previous video cap before preparing the next stream.
         val height = if (QualitySelector.adaptive(option)) preferredHeight else null
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
             .setForceHighestSupportedBitrate(height != null)
             .setForceLowestBitrate(false)
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setPreferredAudioLanguage(preferredAudioLanguage)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null && preferredCaptionLanguage == null)
+            .setPreferredTextLanguage(caption?.language ?: preferredCaptionLanguage)
             .build()
-        exo.setMediaSource(sources.create(option), if (positionMs > 0) positionMs else C.TIME_UNSET)
+        exo.setMediaSource(sources.create(option, caption), if (positionMs > 0) positionMs else C.TIME_UNSET)
         exo.setPlaybackSpeed(speed)
         exo.playWhenReady = play
         exo.prepare()

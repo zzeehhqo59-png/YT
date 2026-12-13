@@ -28,4 +28,10 @@
     <string name="watch_auto_fixed">อัตโนมัติใช้สตรีมความละเอียดคงที่ที่มี เมื่อไม่มีสตรีมปรับคุณภาพได้</string>
     <string name="watch_quality_remember">จดจำค่านี้สำหรับวิดีโอถัดไปจนกว่าจะเปลี่ยน</string>
     <string name="watch_quality_save_failed">บันทึกความละเอียดไม่สำเร็จ กรุณาเลือกอีกครั้ง</string>
+    <string name="watch_members_only">วิดีโอนี้สำหรับสมาชิกแบบชำระเงินของช่องเท่านั้น</string>
+    <string name="watch_paid_content">วิดีโอนี้ต้องชำระเงินเพื่อรับชม</string>
+    <string name="watch_private">วิดีโอนี้เป็นวิดีโอส่วนตัว</string>
+    <string name="watch_age_restricted">วิดีโอนี้มีข้อจำกัดด้านอายุ</string>
+    <string name="watch_region_restricted">วิดีโอนี้ไม่พร้อมให้รับชมในภูมิภาคของคุณ</string>
+    <string name="watch_unavailable">วิดีโอนี้ไม่พร้อมให้รับชม</string>
 </resources>

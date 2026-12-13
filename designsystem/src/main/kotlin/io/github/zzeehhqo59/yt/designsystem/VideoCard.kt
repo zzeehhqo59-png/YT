@@ -48,6 +48,8 @@ fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, open: () -> Unit
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(video.title, Modifier.clickable(onClick = open),
                         style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (video.membersOnly) Text(stringResource(R.string.video_members_only),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
                     val views = video.viewCount?.takeIf { it >= 0 }?.let {
                         stringResource(R.string.video_card_views, compactViews(it, locale))

@@ -5,6 +5,7 @@ import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.ContentAvailability
 
 internal class VideoMapper(private val service: StreamingService) {
     fun items(items: List<InfoItem>): List<VideoSummary> = items.filterIsInstance<StreamInfoItem>()
@@ -19,7 +20,8 @@ internal class VideoMapper(private val service: StreamingService) {
                     isShort = item.isShortFormContent,
                     publishedLabel = item.textualUploadDate,
                     channelUrl = item.uploaderUrl, channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url,
-                    publishedAtMillis = item.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli()
+                    publishedAtMillis = item.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli(),
+                    membersOnly = item.contentAvailability == ContentAvailability.MEMBERSHIP
                 )
             } catch (_: org.schabi.newpipe.extractor.exceptions.ParsingException) {
                 null
@@ -32,6 +34,7 @@ internal class VideoMapper(private val service: StreamingService) {
         durationSeconds = info.duration.takeIf { it >= 0 }, viewCount = info.viewCount.takeIf { it >= 0 },
         publishedLabel = info.textualUploadDate,
         channelUrl = info.uploaderUrl, channelAvatarUrl = info.uploaderAvatars.lastOrNull()?.url,
-        publishedAtMillis = info.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli()
+        publishedAtMillis = info.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli(),
+        membersOnly = info.contentAvailability == ContentAvailability.MEMBERSHIP
     )
 }

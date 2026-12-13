@@ -1,0 +1,10 @@
+<resources>
+<string name="caption_style_title">Caption appearance</string>
+<string name="caption_style_size">Text size</string>
+<string name="caption_style_color">Text color</string>
+<string name="caption_white">White</string>
+<string name="caption_yellow">Yellow</string>
+<string name="caption_cyan">Cyan</string>
+<string name="caption_style_background">Background opacity: %1$d%%</string>
+<string name="caption_style_reset">Reset appearance</string>
+</resources>

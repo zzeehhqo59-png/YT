@@ -1,0 +1,11 @@
+<resources>
+    <string name="takeout_title">Google Takeout</string>
+    <string name="takeout_privacy">นำเข้าประวัติ การติดตาม รายการบันทึก เพลย์ลิสต์ และคลังเพลงจาก ZIP ภายในเครื่อง ไม่ต้องเข้าสู่ระบบหรืออัปโหลดข้อมูล</string>
+    <string name="takeout_select">เลือกไฟล์ ZIP ของ Takeout</string>
+    <string name="takeout_confirm">ตรวจสอบข้อมูลที่จะนำเข้า</string>
+    <string name="takeout_skipped">อ่าน %1$d ไฟล์ · ข้าม %2$d ไฟล์ · ข้าม %3$d รายการ</string>
+    <string name="takeout_merge">รักษาข้อมูลเดิมและเพิ่มเฉพาะรายการใหม่ ประวัติการค้นหาเก็บล่าสุด 100 คำ ประวัติรับชมไม่มีข้อมูลระยะเวลาที่รับชมจริง</string>
+    <string name="takeout_empty">ไม่พบข้อมูลที่รองรับ กรุณาเลือก ZIP ที่มีข้อมูล YouTube จริง ไม่ใช่เฉพาะสารบัญ</string>
+    <string name="takeout_invalid">อ่านไฟล์ไม่ได้ โปรดตรวจรูปแบบ ZIP ขนาดไฟล์ หรือภาษาที่ใช้ส่งออก</string>
+    <string name="takeout_imported">รวมข้อมูล Takeout เข้ากับคลังในเครื่องแล้ว</string>
+</resources>

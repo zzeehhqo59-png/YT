@@ -75,7 +75,7 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 this.player = player
             }
-        }, update = { it.player = player }, onReset = null, onRelease = { it.player = null },
+        }, update = { it.player = player; applyCaptionAppearance(it, state) }, onReset = null, onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize())
         PlayerGestureLayer(Modifier.matchParentSize(),
             tap = { controls = !controls; interaction++ },
@@ -145,15 +145,8 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = .97f), shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.padding(horizontal = 28.dp)) {
                 Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(when (error.kind) {
-                        WatchFailure.NETWORK -> R.string.watch_network
-                        WatchFailure.LIMITED -> R.string.watch_limited
-                        WatchFailure.EXTRACTOR -> R.string.watch_extract
-                        WatchFailure.NO_STREAM -> R.string.watch_no_stream
-                        WatchFailure.PLAYBACK -> R.string.watch_play_error
-                    }), style = MaterialTheme.typography.bodySmall)
-                    Text(error.code + " · " + error.traceId.take(8), style = MaterialTheme.typography.labelSmall)
-                    TextButton(onClick = retry) { Text(stringResource(R.string.watch_retry)) }
+                    Text(stringResource(error.messageResource()), style = MaterialTheme.typography.bodySmall)
+                    if (error.restriction == null) TextButton(onClick = retry) { Text(stringResource(R.string.watch_retry)) }
                 }
             }
         }

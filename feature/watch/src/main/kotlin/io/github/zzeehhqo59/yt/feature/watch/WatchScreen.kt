@@ -24,8 +24,11 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                 onQuality: (Int?) -> Unit, onSpeed: (Float) -> Unit, onRetry: () -> Unit,
                 onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
                 seekSeconds: Int = 10,
+                onAudio: (String?) -> Unit = {}, onCaption: (String?) -> Unit = {},
+                onHashtag: (String) -> Unit = {},
                 videoActions: @Composable (VideoSummary) -> Unit = {}) {
     var settingsOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
+    var descriptionOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
     val list = key(state.activeId) { rememberLazyListState() }
     val inset = if (fullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()
     Surface(Modifier.fillMaxSize(), color = if (fullscreen) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background) {
@@ -37,7 +40,7 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
                     contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     state.video?.let { video ->
                         item(key = "metadata") {
-                            WatchMetadata(video, onChannelOpen) { videoActions(video) }
+                            WatchMetadata(video, onChannelOpen, state.description != null, { descriptionOpen = true }) { videoActions(video) }
                         }
                     }
                     if (state.related.isNotEmpty()) item(key = "related") {
@@ -52,19 +55,26 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
             }
         }
     }
-    if (settingsOpen) WatchSettingsDialog(state, player, { settingsOpen = false }, onQuality, onSpeed)
+    if (settingsOpen) WatchSettingsDialog(state, player, { settingsOpen = false }, onQuality, onSpeed, onAudio, onCaption)
+    if (descriptionOpen) state.description?.let { description ->
+        VideoDescriptionDialog(description, player, { descriptionOpen = false }, onHashtag)
+    }
 }
 
 @Composable
-private fun WatchMetadata(video: VideoSummary, channel: (String) -> Unit, actions: @Composable () -> Unit) {
+private fun WatchMetadata(video: VideoSummary, channel: (String) -> Unit, hasDescription: Boolean,
+                          onDescription: () -> Unit, actions: @Composable () -> Unit) {
     var expanded by rememberSaveable(video.id) { mutableStateOf(false) }
     val details = listOfNotNull(video.viewCount?.let {
         stringResource(R.string.watch_views, java.text.NumberFormat.getIntegerInstance().format(it))
     }, video.publishedLabel?.takeIf { it.isNotBlank() }).joinToString(" · ")
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(video.title, Modifier.clickable { expanded = !expanded }, style = MaterialTheme.typography.titleLarge,
+        Text(video.title, Modifier.clickable { if (hasDescription) onDescription() else expanded = !expanded }, style = MaterialTheme.typography.titleLarge,
             maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
         if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (hasDescription) TextButton(onClick = onDescription, contentPadding = PaddingValues(0.dp)) {
+            Text(stringResource(R.string.watch_description_more))
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ChannelAvatar(video.channelAvatarUrl, video.channelName, video.channelUrl?.let { url -> { channel(url) } })
             Text(video.channelName, Modifier.weight(1f).then(if (video.channelUrl != null) Modifier.clickable {

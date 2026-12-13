@@ -9,6 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import io.github.zzeehhqo59.yt.core.settings.ContentPreferences
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -24,6 +28,7 @@ import io.github.zzeehhqo59.yt.designsystem.LocalVideoCardActions
 import io.github.zzeehhqo59.yt.designsystem.VideoCardAction
 import io.github.zzeehhqo59.yt.feature.profile.DiagnosticsScreen
 import io.github.zzeehhqo59.yt.feature.profile.ProfileScreen
+import io.github.zzeehhqo59.yt.feature.profile.SettingsGroup
 import io.github.zzeehhqo59.yt.feature.search.SearchScreen
 import io.github.zzeehhqo59.yt.feature.search.SearchViewModel
 import io.github.zzeehhqo59.yt.feature.shorts.ShortsScreen
@@ -34,6 +39,8 @@ import io.github.zzeehhqo59.yt.feature.watch.MiniPlayer
 import io.github.zzeehhqo59.yt.feature.watch.WatchScreen
 import io.github.zzeehhqo59.yt.feature.watch.WatchState
 import io.github.zzeehhqo59.yt.feature.watch.WatchViewModel
+import io.github.zzeehhqo59.yt.feature.watch.WatchSettingsDialog
+import io.github.zzeehhqo59.yt.feature.watch.VideoDescriptionDialog
 
 @Composable
 internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
@@ -54,6 +61,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var presentation by rememberSaveable { mutableStateOf(PlaybackPresentation.MINI.name) }
     val mode = PlaybackPresentation.valueOf(presentation).effective(playback.activeId)
     val local by library.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val contentPrefs = remember(context.applicationContext) { ContentPreferences(context.applicationContext) }
+    val showMembers by contentPrefs.showMembers.collectAsStateWithLifecycle(initialValue = false)
+    val contentScope = rememberCoroutineScope()
+    var contentSaving by remember { mutableStateOf(false) }
+    var contentSaveFailed by remember { mutableStateOf(false) }
+    fun visible(items: List<VideoSummary>) = if (showMembers) items else items.filterNot { it.membersOnly }
     val seekSeconds by watch.seekSeconds.collectAsStateWithLifecycle()
     val seekFailed by watch.seekSaveFailed.collectAsStateWithLifecycle()
     val searchState by search.state.collectAsStateWithLifecycle()
@@ -97,6 +111,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     fun clearChannels() {
         channelStack.forEach { holder.removeState("channel:" + it) }
         channelStack = arrayListOf()
+    }
+    fun openHashtag(tag: String) {
+        presentation = PlaybackPresentation.MINI.name
+        clearChannels()
+        startSearch()
+        search.editQuery(tag)
+        search.submit()
     }
     fun backChannel() {
         channelStack.lastOrNull()?.let { holder.removeState("channel:" + it) }
@@ -146,12 +167,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         playlistsOpen || libraryOpen != null || diagnosticsOpen || settingsOpen) { back() }
 
     if (mode != PlaybackPresentation.MINI) {
-        WatchScreen(playback, watch.player, mode == PlaybackPresentation.FULLSCREEN,
+        WatchScreen(playback.copy(related = visible(playback.related)), watch.player, mode == PlaybackPresentation.FULLSCREEN,
             onClose = { presentation = mode.back().name },
             onFullscreen = { presentation = if (mode == PlaybackPresentation.FULLSCREEN)
                 PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
             onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
-            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds) { video ->
+            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds,
+            onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag) { video ->
             WatchActions(video, local, library)
         }
         return
@@ -218,7 +240,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                 LaunchedEffect(channelUrl) { channel.open(channelUrl) }
                 holder.SaveableStateProvider("channel:" + channelUrl) {
                     val currentHeader = if (header.url == channelUrl) header else ChannelHeaderState(loading = true)
-                    ChannelScreen(currentHeader, feed, ::backChannel, channel::reload, channel::refresh,
+                    ChannelScreen(currentHeader, feed.copy(items = visible(feed.items)), ::backChannel, channel::reload, channel::refresh,
                         channel::more, channel::retry, ::openVideo, ::openChannel,
                         onSearch = { clearChannels(); startSearch() }, selectTab = channel::selectTab) { info ->
                         Column(Modifier.padding(horizontal = 16.dp)) {
@@ -232,23 +254,30 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     }
                 }
             } else if (searchOpen) holder.SaveableStateProvider("search") {
-                SearchScreen(searchState, search::editQuery, search::submit, search::loadMore, search::retry,
+                SearchScreen(searchState.copy(items = visible(searchState.items)), search::editQuery, search::submit, search::loadMore, search::retry,
                     ::openVideo, ::openChannel, local.searches.map { it.query }, library::removeSearch, library::clearSearches)
             } else when (destination) {
                 Destination.HOME -> holder.SaveableStateProvider("home") {
-                    HomeScreen(homeState, home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized)
+                    HomeScreen(homeState.copy(items = visible(homeState.items)), home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized)
                 }
                 Destination.SHORTS -> holder.SaveableStateProvider("shorts") {
-                    ShortsScreen(shortsFeed, playback, watch.player, watch::openShort,
+                    var shortSettings by remember(playback.activeId) { mutableStateOf(false) }
+                    var shortDescription by remember(playback.activeId) { mutableStateOf(false) }
+                    ShortsScreen(shortsFeed.copy(items = visible(shortsFeed.items)), playback, watch.player, watch::openShort,
                         watch::prefetchShort, watch::togglePlayback, shorts::more, shorts::refresh,
-                        onNoClip = watch::leaveShorts) { video ->
+                        onNoClip = watch::leaveShorts, onChannel = ::openChannel,
+                        onSettings = { shortSettings = true }, onDescription = { shortDescription = true }) { video ->
                         ShortActions(video, local, library,
-                            channel = { video.channelUrl?.let(::openChannel) },
                             save = { pickerVideo = video })
+                    }
+                    if (shortSettings) WatchSettingsDialog(playback, watch.player, { shortSettings = false },
+                        watch::selectQuality, watch::selectSpeed, watch::selectAudio, watch::selectCaption)
+                    if (shortDescription) playback.description?.let { description ->
+                        VideoDescriptionDialog(description, watch.player, { shortDescription = false }, ::openHashtag)
                     }
                 }
                 Destination.SUBSCRIPTIONS -> holder.SaveableStateProvider("subscriptions") {
-                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel)
+                    SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers)
                 }
                 Destination.PROFILE -> when {
                     playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {
@@ -263,10 +292,38 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     settingsOpen -> holder.SaveableStateProvider("settings") {
                         ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
                             { diagnosticsOpen = true }, { settingsOpen = false }) {
-                            PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
-                            RecommendationControls(recommendations)
-                            BackupControls(local.loaded)
-                            FeedCacheControls(home, subscriptions)
+                            SettingsGroup(stringResource(R.string.gesture_settings), keywords = "playback seek double tap เล่นวิดีโอ แตะสองครั้ง ข้ามเวลา") {
+                                PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
+                            }
+                            SettingsGroup(stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง") {
+                                CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance)
+                            }
+                            SettingsGroup(stringResource(R.string.rec_title), keywords = "members membership recommendations reset สมาชิก แนะนำ เนื้อหา รีเซ็ต") {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.content_members_title))
+                                        Text(stringResource(R.string.content_members_description), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = showMembers, enabled = !contentSaving, onCheckedChange = { value ->
+                                        contentSaving = true
+                                        contentSaveFailed = false
+                                        contentScope.launch {
+                                            try { contentPrefs.setShowMembers(value) }
+                                            catch (cancel: CancellationException) { throw cancel }
+                                            catch (_: Exception) { contentSaveFailed = true }
+                                            finally { contentSaving = false }
+                                        }
+                                    })
+                                }
+                                if (contentSaveFailed) Text(stringResource(R.string.content_members_failed), color = MaterialTheme.colorScheme.error)
+                                RecommendationControls(recommendations)
+                            }
+                            SettingsGroup(stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ") {
+                                BackupControls(local.loaded)
+                                TakeoutControls(local.loaded)
+                            }
+                            SettingsGroup(stringResource(R.string.cache_title), keywords = "cache storage clear แคช พื้นที่ ล้างข้อมูล") { FeedCacheControls(home, subscriptions) }
                         }
                     }
                     else -> holder.SaveableStateProvider("you") {

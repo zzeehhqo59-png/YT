@@ -1,0 +1,5 @@
+<resources>
+    <string name="content_members_title">Show members-only videos</string>
+    <string name="content_members_description">Include videos marked as requiring a paid channel membership. This does not unlock playback.</string>
+    <string name="content_members_failed">Could not save content preference.</string>
+</resources>

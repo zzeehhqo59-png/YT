@@ -1,0 +1,10 @@
+<resources>
+<string name="caption_style_title">รูปแบบคำบรรยาย CC</string>
+<string name="caption_style_size">ขนาดตัวอักษร</string>
+<string name="caption_style_color">สีตัวอักษร</string>
+<string name="caption_white">ขาว</string>
+<string name="caption_yellow">เหลือง</string>
+<string name="caption_cyan">ฟ้า</string>
+<string name="caption_style_background">ความทึบพื้นหลัง: %1$d%%</string>
+<string name="caption_style_reset">คืนค่าเริ่มต้น</string>
+</resources>

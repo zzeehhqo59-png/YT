@@ -1,0 +1,5 @@
+<resources>
+    <string name="content_members_title">แสดงวิดีโอสำหรับสมาชิกเท่านั้น</string>
+    <string name="content_members_description">แสดงวิดีโอที่ต้องสมัครสมาชิกช่องแบบชำระเงิน ไม่ใช่การปลดล็อกการรับชม</string>
+    <string name="content_members_failed">บันทึกการตั้งค่าเนื้อหาไม่สำเร็จ</string>
+</resources>
