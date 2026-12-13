@@ -160,7 +160,7 @@ class FeedDiskCache(private val directory: File, private val maxEntries: Int = C
     private fun DataInputStream.number(): Long? = readLong().takeIf { it >= 0L }
 
     companion object {
-        private const val MAGIC = 0x59544603
+        private const val MAGIC = 0x59544604
         const val MAX_BYTES = 192 * 1024
         const val MAX_ITEMS = CachePolicy.MAX_ITEMS
         const val MAX_ENTRIES = CachePolicy.HOME_KEYS
