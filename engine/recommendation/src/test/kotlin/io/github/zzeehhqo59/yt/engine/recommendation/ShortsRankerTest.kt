@@ -20,4 +20,19 @@ class ShortsRankerTest {
         assertEquals("b", ShortsRanker.rank(listOf(a,b), LibrarySnapshot(),settings,1000).first().id)
         assertEquals("a", ShortsRanker.rank(listOf(a,b), LibrarySnapshot(),settings.copy(resetAt=1000),1000).first().id)
     }
+    @Test fun diversityAppliesWithoutLearningAndAcrossBatches() {
+        val a = VideoSummary("a", "A", "one", null, 60, isShort = true)
+        val b = a.copy(id = "b")
+        val c = a.copy(id = "c", channelName = "two")
+        val d = a.copy(id = "d", channelName = "three")
+        val ranked = ShortsRanker.rank(listOf(a,b,c,d), LibrarySnapshot(),
+            RecommendationSettings(enabled = false), 1000, listOf(a))
+        assertEquals(setOf("b","c","d"), ranked.map { it.id }.toSet())
+        assertNotEquals("one", ranked.first().channelName)
+    }
+    @Test fun singleChannelInventoryStillReturnsVideos() {
+        val a = VideoSummary("a", "A", "one", null, 60, isShort = true)
+        assertEquals(listOf(a), ShortsRanker.rank(listOf(a), LibrarySnapshot(),
+            RecommendationSettings(enabled = false), 1000, listOf(a.copy(id = "old"))))
+    }
 }
