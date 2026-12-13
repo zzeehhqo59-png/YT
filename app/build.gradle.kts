@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.zzeehhqo59.yt"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 21
-        versionName = "0.8.6"
+        versionCode = 22
+        versionName = "0.9.0"
         buildConfigField("String", "EXTRACTOR_VERSION", "\"${libs.versions.newpipe.get()}\"")
     }
     buildTypes {
@@ -35,6 +35,8 @@ dependencies {
     implementation(project(":engine:recommendation"))
     implementation(project(":core:cache"))
     implementation(libs.coil.compose)
+    implementation("androidx.media3:media3-session:${libs.versions.media3.get()}")
+    implementation(libs.media3.ui)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     coreLibraryDesugaring(libs.desugar.nio)
     implementation(project(":core:model"))
