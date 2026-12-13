@@ -18,6 +18,24 @@ class FeedControllerCacheTest {
     private val old = VideoSummary("00000000001", "Old", "Channel", null, 20)
     private val fresh = VideoSummary("00000000002", "Fresh", "Channel", null, 30)
 
+    @Test fun freshDiskSkipsNetworkUntilExplicitRefresh() = runBlocking {
+        val disk = HomeFeedCache(folder.newFolder())
+        disk.write("home", listOf(old))
+        var calls = 0
+        val feed = FeedController(this, DiagnosticStore(), Operation.HOME_FEED, disk) { _, _ ->
+            calls++
+            VideoPage(listOf(fresh), "token")
+        }
+        feed.open("home")
+        val saved = withTimeout(5_000) { feed.state.first { it.fromDisk && !it.loading } }
+        assertEquals(listOf(old), saved.items)
+        assertEquals(0, calls)
+        feed.refresh()
+        withTimeout(5_000) { feed.state.first { it.loaded && !it.loading && !it.fromDisk } }
+        assertEquals(1, calls)
+        feed.clearStored()
+    }
+
     @Test fun diskAppearsBeforeNetworkAndSurvivesFailure() = runBlocking {
         var now = System.currentTimeMillis() - 6 * 60_000L
         val disk = HomeFeedCache(folder.newFolder()) { now }

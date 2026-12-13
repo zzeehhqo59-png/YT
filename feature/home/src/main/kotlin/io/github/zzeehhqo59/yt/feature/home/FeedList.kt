@@ -70,6 +70,11 @@ internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit
                     }
                 }
             }
+            if (state.fromDisk && !state.loading && state.error == null) item {
+                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                    OutlinedButton(onClick = refresh) { Text(stringResource(R.string.feed_more)) }
+                }
+            }
             if (state.next != null && state.error == null && !state.loading) item {
                 Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                     if (state.loadingMore) CircularProgressIndicator()

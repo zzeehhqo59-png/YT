@@ -12,6 +12,8 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class SubscriptionFeedState(
     val items: List<VideoSummary> = emptyList(),
@@ -41,6 +43,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     private var opened = false
     private var clearing = false
     private var reopen = false
+    private val diskLock = Mutex()
     private val mutable = MutableStateFlow(SubscriptionFeedState())
     val state = mutable.asStateFlow()
 
@@ -106,13 +109,13 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
                     it.key !in failures && (it.value.token != null || it.value.cached)
                 }.take(4).map { it.key }
                 // Show saved rows before making network calls.
-                val snapshots = if (!paging) withContext(Dispatchers.IO) {
+                val snapshots = if (!paging) diskLock.withLock { withContext(Dispatchers.IO) {
                     targets.associateWith { id ->
                         try { disk.read(id) } catch (_: Exception) {
                             diagnostics.report(ErrorCode.CACHE_READ, Operation.FEED_CACHE); null
                         }
                     }
-                } else emptyMap()
+                } } else emptyMap()
                 ensureActive()
                 if (ids != selected) return@launch
                 for ((id, saved) in snapshots) {
@@ -141,7 +144,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
                         visited.add(id)
                         failures.remove(id)
                         if (token == null) try {
-                            withContext(Dispatchers.IO) { disk.write(id, page.items) }
+                            diskLock.withLock { withContext(Dispatchers.IO) { disk.write(id, page.items) } }
                         } catch (cancel: CancellationException) { throw cancel }
                         catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
                     } catch (cancel: CancellationException) { throw cancel }
@@ -178,10 +181,21 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     }
 
     suspend fun clearCache() {
-        job?.cancelAndJoin()
-        withContext(Dispatchers.IO) { disk.clear() }
-        entries.clear(); visited.clear(); failures.clear()
-        opened = false
-        mutable.value = SubscriptionFeedState(total = ids.size)
+        if (clearing) return
+        clearing = true
+        reopen = false
+        try {
+            job?.cancel()
+            diskLock.withLock { withContext(Dispatchers.IO) { disk.clear() } }
+            entries.clear(); visited.clear(); failures.clear()
+            opened = false
+            mutable.value = SubscriptionFeedState(total = ids.size, channelIds = ids)
+        } finally {
+            clearing = false
+            if (reopen) {
+                opened = false
+                open(ids)
+            }
+        }
     }
 }
