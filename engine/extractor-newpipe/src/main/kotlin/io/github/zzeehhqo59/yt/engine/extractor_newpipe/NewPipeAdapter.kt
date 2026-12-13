@@ -50,13 +50,32 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
 
     override suspend fun channel(url: String): ChannelSummary = runProvider {
         val info = ChannelInfo.getInfo(service, url)
+        val tabs = info.tabs.flatMap { it.contentFilters }.toSet()
+        val handle = sequenceOf(url, info.url).mapNotNull { value ->
+            runCatching { java.net.URI(value).path.trimEnd('/').substringAfterLast('/') }
+                .getOrNull()?.takeIf { it.startsWith('@') && it.length > 1 }
+        }.firstOrNull()
         ChannelSummary(
             id = service.channelLHFactory.getId(info.url), name = info.name,
             avatarUrl = info.avatars.lastOrNull()?.url, bannerUrl = info.banners.lastOrNull()?.url,
             subscriberCount = info.subscriberCount.takeIf { it >= 0 },
             description = info.description,
-            hasVideos = info.tabs.any { "videos" in it.contentFilters }
+            hasVideos = "videos" in tabs,
+            handle = handle,
+            verified = info.isVerified,
+            canonicalUrl = info.url,
+            availableTabs = tabs
         )
+    }
+
+    override suspend fun content(channelId: String, tab: String, continuation: String?): VideoPage = when (tab) {
+        "videos" -> channelUploads(channelId, continuation)
+        "shorts" -> channelShorts(channelId, continuation)
+        "livestreams" -> runProvider {
+            val extractor = service.getChannelTabExtractorFromId(channelId, "livestreams")
+            listPage("live:" + channelId, extractor, continuation)
+        }
+        else -> VideoPage(emptyList(), null)
     }
 
     override suspend fun uploads(channelId: String, continuation: String?): VideoPage =
