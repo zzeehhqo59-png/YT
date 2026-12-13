@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -25,18 +27,26 @@ import java.nio.file.StandardCopyOption
 class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val store = OfflineStore.get(context)
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val notificationId = id.hashCode() and Int.MAX_VALUE
+    private val notificationId = (id.hashCode() and Int.MAX_VALUE).coerceAtLeast(1)
     private class Unsupported : Exception()
     private class NoSpace : Exception()
+    private class WaitingForWifi : Exception()
+    private fun checkWifi(row: OfflineEntry) {
+        if (!row.wifi) return
+        val cm = applicationContext.getSystemService(ConnectivityManager::class.java)
+        val capabilities = cm.getNetworkCapabilities(cm.activeNetwork)
+        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true || cm.isActiveNetworkMetered) throw WaitingForWifi()
+    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val videoId = inputData.getString("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return@withContext Result.failure()
         val revision = inputData.getString("revision") ?: return@withContext Result.failure()
         serial.withLock {
-            store.lock(videoId).withLock {
-                val row = store.entry(videoId) ?: return@withLock Result.success()
-                if (!store.active(videoId, revision)) return@withLock Result.success()
+            store.lock(videoId).withLock itemLock@ {
+                val row = store.entry(videoId) ?: return@itemLock Result.success()
+                if (!store.active(videoId, revision)) return@itemLock Result.success()
                 try {
+                    checkWifi(row)
                     setForeground(foreground(row, 0, 0))
                     store.update(videoId, revision) { it.copy(status = OfflineStatus.DOWNLOADING, error = null) }
                     val plan = AppGraph.extractor.playback(videoId)
@@ -45,7 +55,7 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     val original = plan.audioTracks.firstOrNull { it.original }
                     val audio = original ?: plan.audioTracks.firstOrNull()
                     val option = if (row.choice.audioOnly) null else direct
-                        .filter { it.height != null && it.height <= (row.choice.height ?: 1080) }
+                        .filter { it.height?.let { h -> h <= (row.choice.height ?: 1080) } == true }
                         .sortedWith(compareByDescending<PlaybackOption> { it.height }
                             .thenByDescending { it.kind == SourceKind.MERGED && original != null }).firstOrNull() ?: throw Unsupported()
                     val audioUrl = if (row.choice.audioOnly) audio?.url ?: direct.firstNotNullOfOrNull { it.audioUrl }
@@ -62,7 +72,9 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     for ((index, track) in tracks.withIndex()) {
                         ensureActive()
                         if (!store.active(videoId, revision)) throw CancellationException()
+                        checkWifi(row)
                         val bytes = transfer(directory, track, { current, expected ->
+                            checkWifi(row)
                             ensureActive()
                             if (!store.active(videoId, revision)) throw CancellationException()
                             val now = android.os.SystemClock.elapsedRealtime()
@@ -82,10 +94,10 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     Result.success()
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (failure: Exception) {
-                    if (!store.active(videoId, revision)) return@withLock Result.success()
-                    val retry = failure is IOException && runAttemptCount < 2
+                    if (!store.active(videoId, revision)) return@itemLock Result.success()
+                    val retry = failure is WaitingForWifi || (failure is IOException && runAttemptCount < 2)
                     store.update(videoId, revision) { it.copy(status = if (retry) OfflineStatus.QUEUED else OfflineStatus.FAILED,
-                        error = when (failure) { is Unsupported -> "unsupported"; is NoSpace -> "space"; else -> "network" }) }
+                        error = when (failure) { is Unsupported -> "unsupported"; is NoSpace -> "space"; is WaitingForWifi -> "wifi"; else -> "network" }) }
                     if (retry) Result.retry() else Result.failure()
                 }
             }
@@ -133,6 +145,8 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 http = connection(track.url, 0, null)
                 code = http.responseCode
             }
+            val type = http.contentType.orEmpty().substringBefore(";").trim().lowercase(java.util.Locale.ROOT)
+            if (type.isNotEmpty() && !type.startsWith("video/") && !type.startsWith("audio/") && type != "application/octet-stream") throw Unsupported()
             val etag = http.getHeaderField("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
             val length = http.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             val total = if (offset > 0) {
