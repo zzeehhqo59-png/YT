@@ -84,6 +84,16 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         }
     }
 
+    fun endSearch() {
+        searchOpen = false
+        search.resetSession()
+        holder.removeState("search")
+    }
+    fun startSearch() {
+        search.resetSession()
+        holder.removeState("search")
+        searchOpen = true
+    }
     fun clearChannels() {
         channelStack.forEach { holder.removeState("channel:" + it) }
         channelStack = arrayListOf()
@@ -123,7 +133,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         when {
             mode != PlaybackPresentation.MINI -> presentation = mode.back().name
             channelUrl != null -> backChannel()
-            searchOpen -> searchOpen = false
+            searchOpen -> endSearch()
             playlistsOpen -> closePlaylists()
             libraryOpen != null -> libraryOpen = null
             diagnosticsOpen -> diagnosticsOpen = false
@@ -175,8 +185,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
                     if (destination != Destination.PROFILE || channelUrl != null || searchOpen) IconButton(onClick = {
-                        if (channelUrl != null) { clearChannels(); searchOpen = true }
-                        else searchOpen = !searchOpen
+                        if (channelUrl != null) { clearChannels(); startSearch() }
+                        else if (searchOpen) endSearch() else startSearch()
                     }) {
                         val showBack = searchOpen && channelUrl == null
                         Icon(painterResource(if (showBack) R.drawable.nav_back else R.drawable.nav_search),
@@ -198,7 +208,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     libraryOpen = null
                     closePlaylists()
                     clearChannels()
-                    searchOpen = false
+                    endSearch()
                 }
             }
         }
