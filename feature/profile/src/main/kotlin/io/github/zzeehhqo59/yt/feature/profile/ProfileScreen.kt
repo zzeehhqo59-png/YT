@@ -46,7 +46,8 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
                     verticalArrangement = Arrangement.spacedBy(if (page == null) 0.dp else 12.dp)) {
                     SettingsSection(if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th") "ทั่วไป" else "General")
                     SettingsGroup("general", stringResource(R.string.profile_general),
-                        keywords = stringResource(R.string.profile_settings_theme_keywords)) {
+                        keywords = stringResource(R.string.profile_settings_theme_keywords),
+                        summary = if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th") "ธีมสว่าง มืด ตามระบบ" else "Light, dark, system theme") {
                         ThemeSetting(theme, saving, saveFailed, onThemeChange)
                     }
                     libraryContent()
@@ -64,14 +65,14 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
 
 /** A root navigation row or the selected page's actual controls; no hidden accordion state. */
 @Composable
-fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible: Boolean = true, content: @Composable () -> Unit) {
+fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible: Boolean = true, summary: String = "", content: @Composable () -> Unit) {
     val page = LocalSettingsPage.current
     val query = LocalSettingsQuery.current
     val navigate = LocalSettingsNavigate.current
     if (page != null && page != id) return
     if (page == null && !rootVisible) return
     if (page == null && query.isNotEmpty() && query.split(Regex("\\s+")).any {
-            !("$title $keywords").contains(it, ignoreCase = true)
+            !("$title $summary $keywords").contains(it, ignoreCase = true)
         }) return
     if (page == id) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -80,7 +81,9 @@ fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible:
     }
     val icon = when (id) {
         "general" -> Icons.Default.Settings
-        "playback" -> Icons.Default.PlayArrow
+        "playback", "quality" -> Icons.Default.PlayArrow
+        "gestures", "language", "content", "privacy" -> Icons.Default.Settings
+        "downloads" -> Icons.Default.List
         "captions" -> Icons.Default.List
         "recommendations" -> Icons.Default.Favorite
         "data" -> Icons.Default.Refresh
@@ -91,7 +94,11 @@ fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible:
         .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Icon(icon, contentDescription = null)
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
