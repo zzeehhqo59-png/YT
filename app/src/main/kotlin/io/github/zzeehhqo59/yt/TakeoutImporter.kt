@@ -20,7 +20,6 @@ import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipFile
 import org.json.JSONArray
-import org.json.JSONObject
 
 internal data class TakeoutResult(val imported: Int, val readable: Int, val skipped: Int, val indexOnly: Boolean)
 
@@ -66,8 +65,10 @@ internal object TakeoutImporter {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     try { imported += save(batch); readable++ }
                     catch (cancel: CancellationException) { throw cancel }
-                    catch (_: Exception) {
-                        val split = splitTakeoutBatch(batch)
+                    catch (failure: Exception) {
+                        val constraint = generateSequence<Throwable>(failure) { it.cause }.take(8)
+                            .any { it is android.database.sqlite.SQLiteConstraintException || it is IllegalArgumentException }
+                        val split = if (constraint) splitTakeoutBatch(batch) else emptyList()
                         if (split.size <= 1) skipped += batch.count.coerceAtLeast(1)
                         else for (child in split) persist(child)
                     }
@@ -339,22 +340,7 @@ internal object TakeoutImporter {
         val channels = linkedMapOf<String, SubscriptionRow>()
         val searches = linkedMapOf<String, SearchRow>()
         val playlists = linkedMapOf<String, LinkedHashMap<String, Pair<StoredVideo, Long>>>()
-        var files = 0
-        var skippedFiles = 0
         var skippedRows = 0
-        val count get() = history.size + saved.size + channels.size + searches.size + playlists.size + playlists.values.sumOf { it.size }
-
-        fun merge(part: Accumulator) {
-            part.history.values.forEach { watch(it.video, it.watchedAt) }
-            part.saved.forEach { (key, row) -> if (saved[key]?.savedAt?.let { it >= row.savedAt } != true) saved[key] = row }
-            part.channels.forEach { (key, row) -> channels.putIfAbsent(key, row) }
-            part.searches.values.forEach { search(it.query, it.searchedAt) }
-            part.playlists.forEach { (name, rows) ->
-                val dest = playlists.getOrPut(name) { linkedMapOf() }
-                rows.forEach { (id, row) -> dest.putIfAbsent(id, row) }
-            }
-            skippedRows += part.skippedRows
-        }
 
         fun watch(video: StoredVideo, at: Long) {
             if (history[video.id]?.watchedAt?.let { it >= at } == true) return
@@ -392,6 +378,11 @@ internal object TakeoutCsv {
         val field = StringBuilder()
         var quoted = false
         var i = 0
+        fun discardRow() {
+            while (i < text.length && text[i] != '\n' && text[i] != '\r') i++
+            if (i < text.length) { if (text[i++] == '\r' && i < text.length && text[i] == '\n') i++ }
+            row.clear(); field.setLength(0); quoted = false
+        }
         fun finishField() { row.add(field.toString()); field.setLength(0); require(row.size <= 256) }
         fun finishRow() {
             finishField()
@@ -406,12 +397,17 @@ internal object TakeoutCsv {
                     if (i < text.length && text[i] == '"') { field.append('"'); i++ } else quoted = false
                 } else field.append(ch)
             } else when (ch) {
-                '"' -> { require(field.isEmpty()); quoted = true }
+                '"' -> {
+                    if (field.isNotEmpty() && tolerant) { discardRow(); continue }
+                    require(field.isEmpty()); quoted = true
+                }
                 ',' -> finishField()
                 '\r', '\n' -> { if (ch == '\r' && i < text.length && text[i] == '\n') i++; finishRow() }
                 else -> field.append(ch)
             }
+            if (tolerant && (field.length > 65_536 || row.size >= 256)) { discardRow(); continue }
             require(field.length <= 65_536)
+            if (tolerant && rows.size >= 100_000) return rows
         }
         if (quoted) {
             if (tolerant) return rows
