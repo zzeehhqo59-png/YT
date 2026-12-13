@@ -1,4 +1,8 @@
 <resources>
     <string name="home_title">Home</string>
     <string name="home_status">The discovery feed will appear after the extraction engine is connected. No sample videos are shown.</string>
+    <string name="channel_about_full">About this channel</string>
+    <string name="channel_read_more">Read full description</string>
+    <string name="channel_about_close">Close</string>
+    <string name="channel_share">Share channel</string>
 </resources>
