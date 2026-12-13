@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import androidx.media3.common.VideoSize
 import io.github.zzeehhqo59.yt.core.settings.PlaybackPreferences
 import io.github.zzeehhqo59.yt.core.settings.CaptionAppearance
+import io.github.zzeehhqo59.yt.core.settings.CaptionDefaults
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -73,6 +74,12 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var languageLoaded = false
     private var preferredAudioLanguage: String? = null
     private var preferredCaptionLanguage: String? = null
+    private var captionsEnabledForVideo = false
+    private val initialCaptionDefaults = viewModelScope.async { preferences.readCaptionDefaults() }
+    private val mutableCaptionDefaults = MutableStateFlow(CaptionDefaults())
+    val captionDefaults = mutableCaptionDefaults.asStateFlow()
+    private val captionDefaultWrites = Channel<CaptionDefaults>(Channel.CONFLATED)
+    private var captionDefaultsEdited = false
     private val appearanceWrites = Channel<CaptionAppearance>(Channel.CONFLATED)
     private var appearanceEdited = false
     private val languageWrites = Channel<Pair<String?, String?>>(Channel.CONFLATED)
@@ -119,6 +126,18 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     init {
         player.addListener(listener)
+        viewModelScope.launch {
+            val saved = initialCaptionDefaults.await()
+            if (!captionDefaultsEdited) mutableCaptionDefaults.value = saved
+            for (value in captionDefaultWrites) {
+                try { preferences.setCaptionDefaults(value); mutable.update { it.copy(languageSaveFailed = false) } }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) {
+                    diagnostics.report(ErrorCode.SETTINGS_WRITE, Operation.WRITE_PLAYBACK_SETTINGS)
+                    mutable.update { it.copy(languageSaveFailed = true) }
+                }
+            }
+        }
         viewModelScope.launch {
             val saved = preferences.readCaptionAppearance()
             if (!appearanceEdited) mutable.update { it.copy(captionAppearance = saved) }
@@ -355,16 +374,18 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             if (id != null && choice == null) return
             chooseNativeCaption(player, choice)
             preferredCaptionLanguage = choice?.language
+            captionsEnabledForVideo = choice != null
             mutable.update { it.copy(selectedCaptionId = null, languageSaveFailed = false) }
             languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
             return
         }
         val track = captions.firstOrNull { it.id == id }
         if (id != null && track == null) return
-        if (mutable.value.selectedCaptionId == id) return
+        if (mutable.value.selectedCaptionId == id && captionsEnabledForVideo == (track != null)) return
         val option = options.firstOrNull { it.id == mutable.value.selectedId }
             ?: QualitySelector.choose(playableOptions(), preferredHeight) ?: return
         preferredCaptionLanguage = track?.language
+        captionsEnabledForVideo = track != null
         mutable.update { it.copy(selectedCaptionId = id, languageSaveFailed = false) }
         languageWrites.trySend(preferredAudioLanguage to preferredCaptionLanguage)
         restartTracks(option)
@@ -377,8 +398,15 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         seekWrites.trySend(seconds)
     }
 
+    fun selectCaptionDefaults(value: CaptionDefaults) {
+        if (value.language != null && !value.language.matches(Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*"))) return
+        captionDefaultsEdited = true
+        mutableCaptionDefaults.value = value
+        captionDefaultWrites.trySend(value)
+    }
+
     fun selectCaptionAppearance(value: CaptionAppearance) {
-        if (value.size !in 75..175 || value.color !in listOf(-1, -256, -16711681) || value.background !in 0..100) return
+        if (value.size !in 75..175 || value.color !in listOf(-1, -256, -16711681) || value.background !in 0..100 || value.opacity !in 0..100) return
         appearanceEdited = true
         mutable.update { it.copy(captionAppearance = value, languageSaveFailed = false) }
         appearanceWrites.trySend(value)
@@ -408,8 +436,14 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 if (!languageLoaded) {
                     val saved = initialLanguages.await()
                     preferredAudioLanguage = saved.first
-                    preferredCaptionLanguage = saved.second
+                    val defaults = initialCaptionDefaults.await()
+                    if (!captionDefaultsEdited) mutableCaptionDefaults.value = defaults
                     languageLoaded = true
+                }
+                if (!refresh) {
+                    val defaults = mutableCaptionDefaults.value
+                    captionsEnabledForVideo = defaults.enabled
+                    preferredCaptionLanguage = defaults.language.takeIf { defaults.enabled }
                 }
                 val startPosition = if (restore) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
                 val plan = (if (shortMode && !refresh) prefetch.take(id) else null) ?: extractor.playback(id)
@@ -420,8 +454,13 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 captions = plan.captions
                 val selectedAudio = audioTracks.firstOrNull { refresh && it.id == mutable.value.selectedAudioId }
                     ?: audioTracks.firstOrNull { preferredAudioLanguage != null && it.language == preferredAudioLanguage }
-                val selectedCaption = captions.firstOrNull { refresh && it.id == mutable.value.selectedCaptionId }
-                    ?: captions.sortedBy { it.automatic }.firstOrNull { preferredCaptionLanguage != null && it.language == preferredCaptionLanguage }
+                val preferred = preferredCaptionLanguage
+                val orderedCaptions = captions.sortedBy { it.automatic }
+                val selectedCaption = if (!captionsEnabledForVideo) null else
+                    captions.firstOrNull { refresh && it.id == mutable.value.selectedCaptionId }
+                        ?: orderedCaptions.firstOrNull { preferred != null && it.language.equals(preferred, true) }
+                        ?: orderedCaptions.firstOrNull { preferred != null && it.language.substringBefore('-').equals(preferred.substringBefore('-'), true) }
+                        ?: orderedCaptions.firstOrNull().takeIf { preferred == null }
                 mutable.update { it.copy(video = if (shortMode) plan.video.copy(isShort = true) else plan.video, related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) },
                     audioChoices = audioTracks.map { LanguageChoice(it.id, it.label, original = it.original) },
@@ -457,7 +496,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                 PlaybackOption(option.id, option.height, option.kind, option.videoUrl, audio.url) else option
             val caption = captions.firstOrNull { it.id == mutable.value.selectedCaptionId }
             controller.prepare(actual, position, foreground && play, mutable.value.speed, preferredHeight, caption,
-                preferredAudioLanguage, preferredCaptionLanguage)
+                preferredAudioLanguage, preferredCaptionLanguage, captionsEnabledForVideo)
         } catch (failure: Exception) {
             if (!tryAdaptiveFallback(position, play)) fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
         }
