@@ -1,0 +1,193 @@
+package io.github.zzeehhqo59.yt
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import io.github.zzeehhqo59.yt.core.model.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/** Only public, direct, unprotected media from the existing extractor. No DRM or account access. */
+class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private val store = OfflineStore.get(context)
+    private val manager = context.getSystemService(NotificationManager::class.java)
+    private val notificationId = id.hashCode() and Int.MAX_VALUE
+    private class Unsupported : Exception()
+    private class NoSpace : Exception()
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val videoId = inputData.getString("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return@withContext Result.failure()
+        val revision = inputData.getString("revision") ?: return@withContext Result.failure()
+        serial.withLock {
+            store.lock(videoId).withLock {
+                val row = store.entry(videoId) ?: return@withLock Result.success()
+                if (!store.active(videoId, revision)) return@withLock Result.success()
+                try {
+                    setForeground(foreground(row, 0, 0))
+                    store.update(videoId, revision) { it.copy(status = OfflineStatus.DOWNLOADING, error = null) }
+                    val plan = AppGraph.extractor.playback(videoId)
+                    if (plan.video.membersOnly || row.video.membersOnly) throw Unsupported()
+                    val direct = plan.options.filter { it.kind in setOf(SourceKind.PROGRESSIVE, SourceKind.MERGED) }
+                    val original = plan.audioTracks.firstOrNull { it.original }
+                    val audio = original ?: plan.audioTracks.firstOrNull()
+                    val option = if (row.choice.audioOnly) null else direct
+                        .filter { it.height != null && it.height <= (row.choice.height ?: 1080) }
+                        .sortedWith(compareByDescending<PlaybackOption> { it.height }
+                            .thenByDescending { it.kind == SourceKind.MERGED && original != null }).firstOrNull() ?: throw Unsupported()
+                    val audioUrl = if (row.choice.audioOnly) audio?.url ?: direct.firstNotNullOfOrNull { it.audioUrl }
+                        ?: throw Unsupported() else if (option?.kind == SourceKind.MERGED) audio?.url ?: option.audioUrl else null
+                    val directory = store.folder(videoId)
+                    if (!directory.exists() && !directory.mkdirs()) throw IOException("directory")
+                    val tracks = buildList {
+                        option?.let { add(Track("video", it.videoUrl, it.id)) }
+                        audioUrl?.let { add(Track("audio", it, audio?.id ?: option?.id.orEmpty() + ":audio")) }
+                    }
+                    if (tracks.isEmpty()) throw Unsupported()
+                    var finished = 0L
+                    var lastUpdate = 0L
+                    for ((index, track) in tracks.withIndex()) {
+                        ensureActive()
+                        if (!store.active(videoId, revision)) throw CancellationException()
+                        val bytes = transfer(directory, track, { current, expected ->
+                            ensureActive()
+                            if (!store.active(videoId, revision)) throw CancellationException()
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastUpdate >= 900) {
+                                lastUpdate = now
+                                val total = if (index == tracks.lastIndex) finished + expected else 0L
+                                store.update(videoId, revision) { it.copy(bytes = finished + current, total = total) }
+                                setForeground(foreground(row, finished + current, total))
+                            }
+                        })
+                        finished += bytes
+                    }
+                    store.update(videoId, revision) {
+                        it.copy(video = plan.video, status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
+                            actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED)
+                    }
+                    Result.success()
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (failure: Exception) {
+                    if (!store.active(videoId, revision)) return@withLock Result.success()
+                    val retry = failure is IOException && runAttemptCount < 2
+                    store.update(videoId, revision) { it.copy(status = if (retry) OfflineStatus.QUEUED else OfflineStatus.FAILED,
+                        error = when (failure) { is Unsupported -> "unsupported"; is NoSpace -> "space"; else -> "network" }) }
+                    if (retry) Result.retry() else Result.failure()
+                }
+            }
+        }
+    }
+
+    private data class Track(val name: String, val url: String, val key: String)
+
+    private fun connection(url: String, offset: Long, etag: String?): HttpURLConnection {
+        val uri = URI(url)
+        val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: throw Unsupported()
+        if (uri.scheme != "https" || uri.userInfo != null || uri.port !in listOf(-1, 443) ||
+            !(host == "googlevideo.com" || host.endsWith(".googlevideo.com"))) throw Unsupported()
+        return (uri.toURL().openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 15_000; readTimeout = 20_000
+            setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0 && etag != null) {
+                setRequestProperty("Range", "bytes=$offset-")
+                setRequestProperty("If-Range", etag)
+            }
+        }
+    }
+
+    /** Resume only against a matching strong validator and exact Content-Range; otherwise restart safely. */
+    private suspend fun transfer(dir: File, track: Track, progress: suspend (Long, Long) -> Unit): Long {
+        val final = File(dir, track.name + ".media")
+        val part = File(dir, track.name + ".part")
+        val meta = File(dir, track.name + ".json")
+        val previous = runCatching { JSONObject(meta.readText()) }.getOrNull()
+        val previousKey = previous?.optString("key")
+        val previousTotal = previous?.optLong("total") ?: 0L
+        val validator = previous?.optString("etag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
+        if (previousKey == track.key && previousTotal > 0 && final.isFile && final.length() == previousTotal) return previousTotal
+        if (final.exists() && !final.delete()) throw IOException("old track")
+        var offset = if (previousKey == track.key && validator != null && part.length() in 1 until previousTotal) part.length() else 0L
+        if (offset == 0L) { part.delete(); meta.delete() }
+        var http = connection(track.url, offset, validator)
+        try {
+            var code = http.responseCode
+            if (offset > 0 && code != 206) {
+                http.disconnect()
+                offset = 0L
+                part.delete(); meta.delete()
+                http = connection(track.url, 0, null)
+                code = http.responseCode
+            }
+            val etag = http.getHeaderField("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
+            val length = http.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+            val total = if (offset > 0) {
+                val range = Regex("bytes (\\d+)-(\\d+)/(\\d+)").matchEntire(http.getHeaderField("Content-Range").orEmpty())
+                    ?: throw IOException("range")
+                val start = range.groupValues[1].toLong()
+                val end = range.groupValues[2].toLong()
+                val full = range.groupValues[3].toLong()
+                if (code != 206 || start != offset || end != full - 1 || length != full - offset || etag != validator) {
+                    part.delete(); meta.delete(); throw IOException("validator")
+                }
+                full
+            } else {
+                if (code != 200) throw IOException("HTTP $code")
+                length
+            }
+            if (total !in 1..MAX_TRACK_BYTES) throw Unsupported()
+            if (dir.usableSpace < total - offset + 64L * 1024 * 1024) throw NoSpace()
+            meta.writeText(JSONObject().put("key", track.key).put("total", total).put("etag", etag ?: "").toString())
+            var written = offset
+            http.inputStream.use { input ->
+                java.io.FileOutputStream(part, offset > 0).use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        written += n
+                        if (written > total) throw IOException("length mismatch")
+                        output.write(buffer, 0, n)
+                        progress(written, total)
+                    }
+                    output.fd.sync()
+                }
+            }
+            if (written != total || part.length() != total) throw IOException("incomplete")
+            Files.move(part.toPath(), final.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            return total
+        } finally { http.disconnect() }
+    }
+
+    private fun foreground(row: OfflineEntry, bytes: Long, total: Long): ForegroundInfo {
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "YT downloads", NotificationManager.IMPORTANCE_LOW))
+        val notification = Notification.Builder(applicationContext, CHANNEL).setSmallIcon(R.drawable.ic_yt)
+            .setContentTitle(row.video.title.take(100)).setContentText("YT · " + (bytes / 1_048_576) + " MB")
+            .setOngoing(true).setOnlyAlertOnce(true)
+            .setProgress(100, if (total > 0) (bytes.toDouble() * 100 / total).toInt().coerceIn(0, 100) else 0, total <= 0)
+            .build()
+        return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else ForegroundInfo(notificationId, notification)
+    }
+
+    companion object {
+        private const val CHANNEL = "yt-downloads"
+        private const val MAX_TRACK_BYTES = 4L * 1024 * 1024 * 1024
+        private val serial = Mutex()
+    }
+}
