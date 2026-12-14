@@ -127,6 +127,7 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
             AndroidView(factory = { context ->
                 PlayerView(context).apply {
                     useController = false
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     subtitleView?.setBottomPaddingFraction(.22f)
                     this.player = player
