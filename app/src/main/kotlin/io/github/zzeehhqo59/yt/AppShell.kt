@@ -435,7 +435,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     ::openVideo, ::openChannel, local.searches.map { it.query }, library::removeSearch, library::clearSearches)
             } else when (destination) {
                 Destination.HOME -> holder.SaveableStateProvider("home") {
-                    HomeScreen(homeState.copy(items = visible(homeState.items)), home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized, scrollRequest = homeScrollRequest)
+                    HomeScreen(homeState.copy(items = visible(homeState.items)), home::select, home::refresh, home::more, home::retry, ::openVideo, ::openChannel, personalized, scrollRequest = homeScrollRequest, hiddenTopics = recSettings?.hiddenFeedTopics.orEmpty(), onLeave = home::deactivate)
                 }
                 Destination.SHORTS -> holder.SaveableStateProvider("shorts") {
                     var shortSettings by remember(playback.activeId) { mutableStateOf(false) }
@@ -523,7 +523,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                                 keywords = "history privacy pause delete watch search resume ประวัติ ค้นหา รับชม หยุดบันทึก ล้าง",
                                 summary = if (thai) "การบันทึกและล้างประวัติ" else "Save or clear watch and search history") { HistoryPrivacyControls(library) }
                             SettingsGroup("recommendations", stringResource(R.string.rec_title), keywords = "learning recommendations hidden blocked reset explore diversity refresh เรียนรู้ แนะนำ ซ่อน บล็อก รีเซ็ต สำรวจ ความหลากหลาย เปลี่ยนฟีด",
-                                summary = if (thai) "การเรียนรู้ คลิปที่ซ่อน และช่องที่บล็อก" else "Learning, hidden videos, blocked channels") { RecommendationControls(recommendations); DiscoverySettings(recommendations) }
+                                summary = if (thai) "การเรียนรู้ คลิปที่ซ่อน และช่องที่บล็อก" else "Learning, hidden videos, blocked channels") { RecommendationControls(recommendations); DiscoverySettings(recommendations); FeedCategorySettings(recommendations) }
                             SettingsSection(if (thai) "วิดีโอและเสียง" else "Video and audio")
                             SettingsGroup("playback", if (thai) "การเล่นวิดีโอและเสียง" else "Playback and audio",
                                 keywords = "background pip autoplay speed resume screen audio เล่นเบื้องหลัง ปิดหน้าจอ หน้าต่างลอย ความเร็ว เล่นต่อ เสียง คืนค่า",
@@ -558,7 +558,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             SettingsGroup("downloads", if (thai) "ดาวน์โหลด" else "Downloads",
                                 keywords = "offline download wifi audio quality storage ออฟไลน์ ดาวน์โหลด ไวไฟ เสียง พื้นที่",
                                 summary = if (thai) "คุณภาพ Wi-Fi และจัดการไฟล์" else "Quality, Wi-Fi, manage files") {
-                                DownloadSettingsControls(offline) { downloadsOpen = true }
+                                DownloadSettingsControls(offline)
                             }
                             SettingsGroup("data", stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ",
                                 summary = if (thai) "นำเข้า ส่งออก สำรองข้อมูลในเครื่อง" else "Import, export, local backup") {
@@ -569,7 +569,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         }
                     }
                     else -> holder.SaveableStateProvider("you") {
-                        YouScreen(local, library, { settingsPage = null; settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo, downloads = { downloadsOpen = true })
+                        YouScreen(local, library, { settingsPage = null; settingsOpen = true }, { libraryOpen = it.name }, ::openPlaylists, ::openVideo, offline = offline, downloads = { downloadsOpen = true })
                     }
                 }
             }
