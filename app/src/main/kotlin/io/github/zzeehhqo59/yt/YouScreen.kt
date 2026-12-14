@@ -14,6 +14,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zzeehhqo59.yt.core.database.*
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.PlaylistCover
@@ -22,17 +23,13 @@ import io.github.zzeehhqo59.yt.designsystem.PlaylistCover
 @Composable
 internal fun YouScreen(snapshot: LibrarySnapshot, library: LocalLibrary, settings: () -> Unit,
                        section: (LibrarySection) -> Unit, playlists: (String?) -> Unit,
-                       open: (VideoSummary) -> Unit, downloads: () -> Unit = {}) {
+                       open: (VideoSummary) -> Unit, offline: OfflineStore, downloads: () -> Unit = {}) {
+    val downloadRows by offline.state.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     if (creating) PlaylistNameDialog(title = stringResource(R.string.playlist_create),
         close = { creating = false }, save = { library.createPlaylist(it) })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item(key = "downloads") {
-            OutlinedButton(onClick = downloads, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("↓  " + stringResource(R.string.offline_downloads))
-            }
-        }
         item(key = "you-header") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -80,6 +77,24 @@ internal fun YouScreen(snapshot: LibrarySnapshot, library: LocalLibrary, setting
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.playlist_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 PlaylistAddButton(snapshot.loaded) { creating = true }
+            }
+        }
+        item(key = "builtin-downloads") {
+            val complete = downloadRows.filter { it.status == OfflineStatus.COMPLETE }
+            Row(Modifier.fillMaxWidth().clickable(onClick = downloads).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val cover = Modifier.width(104.dp).aspectRatio(16f / 9f)
+                val thumbnail = complete.firstOrNull()?.video?.thumbnailUrl
+                if (thumbnail != null) PlaylistCover(thumbnail, cover)
+                else Surface(cover, shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Box(contentAlignment = Alignment.Center) { Text("↓", style = MaterialTheme.typography.headlineMedium) }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.offline_downloads), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.playlist_count, complete.size), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(48.dp))
             }
         }
         item(key = "builtin-later") {
