@@ -220,8 +220,7 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
             }
         } finally { if (priority) playbackWaiting.decrementAndGet() }
         try {
-            return
-        withContext(Dispatchers.IO) {
+            return withContext(Dispatchers.IO) {
             try {
                 block()
             } catch (error: ExtractionFailure) {
