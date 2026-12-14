@@ -51,7 +51,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
     }
 
     fun activate(languageThai: Boolean) {
-        if (thai != languageThai) { thai = languageThai; reset() }
+        if (thai != languageThai) { thai = languageThai; reset(); active = false }
         if (active) return
         active = true
         if (retained.isEmpty()) { if (mutable.value.items.isEmpty()) more(); return }
@@ -64,7 +64,9 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val seen = recommendations.seenShortIds(old.map { it.id }, library.state.value)
                 ensureActive()
                 mutable.value = ShortsFeedState(old.filter { prefs.allows(it) && it.id !in seen })
-            } finally { restoring = null }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { mutable.value = ShortsFeedState(error = ErrorCode.SHORTS.id) }
+            finally { restoring = null }
             if (active && mutable.value.items.size < 6) more()
         }
     }
@@ -133,7 +135,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     val seen = recommendations.seenShortIds(candidates.keys, local)
                     val ranked = withContext(Dispatchers.Default) {
                         ShortsRanker.rank(candidates.values.filterNot { it.id in seen || it.id in excluded },
-                            local, latest, System.currentTimeMillis(), existing)
+                            local, latest, System.currentTimeMillis(), existing, excluded = seen + excluded)
                     }
                     ensureActive()
                     mutable.update { it.copy(items = (existing + ranked).distinctBy { v -> v.id }.take(MAX_ITEMS)) }
@@ -197,7 +199,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val existing = mutable.value.items.filter(latest::allows)
                 val seen = recommendations.seenShortIds(candidates.keys, local)
                 val ranked = withContext(Dispatchers.Default) {
-                    ShortsRanker.rank(candidates.values.filterNot { it.id in excluded || it.id in seen }, library.state.value, latest, System.currentTimeMillis(), existing)
+                    ShortsRanker.rank(candidates.values.filterNot { it.id in excluded || it.id in seen }, library.state.value, latest, System.currentTimeMillis(), existing, excluded = seen + excluded)
                 }
                 currentCoroutineContext().ensureActive()
                 val merged = (existing + ranked).distinctBy { it.id }.take(MAX_ITEMS)
