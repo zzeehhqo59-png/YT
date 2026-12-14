@@ -20,8 +20,14 @@ data class RecommendationSettings(
     val shorts: Map<String, ShortEvidence> = emptyMap(),
     val learnedVideos: Map<String, LearnedVideo> = emptyMap(),
     val learnedSearches: Map<String, Long> = emptyMap(),
-    val learningReady: Boolean = true
+    val learningReady: Boolean = true,
+    val avoidRepeat: Boolean = true,
+    val repeatDays: Int = 0,
+    val exploration: Int = 35,
+    val refreshAt: Long = 0,
+    val shortTermResetAt: Long = 0
 ) {
+    val feedPolicy get() = listOf(enabled, resetAt, avoidRepeat, repeatDays, exploration, refreshAt, shortTermResetAt)
     fun allows(video: VideoSummary) = video.id !in hidden &&
         video.channelKeys().none { it in blocked }
 }
