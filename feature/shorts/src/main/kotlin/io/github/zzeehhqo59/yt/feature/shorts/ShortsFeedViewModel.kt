@@ -32,8 +32,6 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
     private val discovered = ArrayDeque<String>()
     private var cooldownUntil = 0L
     private var policy: List<Any>? = null
-    private var retained = emptyList<VideoSummary>()
-    private var restoring: Job? = null
 
     init {
         viewModelScope.launch {
@@ -54,45 +52,26 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
         if (thai != languageThai) { thai = languageThai; reset(); active = false }
         if (active) return
         active = true
-        if (retained.isEmpty()) { if (mutable.value.items.isEmpty()) more(); return }
-        val old = retained
-        retained = emptyList()
-        mutable.value = ShortsFeedState(loading = true)
-        restoring = viewModelScope.launch {
-            try {
-                val prefs = recommendations.state.filterNotNull().first()
-                val seen = recommendations.seenShortIds(old.map { it.id }, library.state.value)
-                ensureActive()
-                mutable.value = ShortsFeedState(old.filter { prefs.allows(it) && it.id !in seen })
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { mutable.value = ShortsFeedState(error = ErrorCode.SHORTS.id) }
-            finally { restoring = null }
-            if (active && mutable.value.items.size < 6) more()
-        }
+        more()
     }
 
     fun deactivate() {
         active = false
-        job?.cancel(); job = null
-        restoring?.cancel(); restoring = null
-        if (mutable.value.items.isNotEmpty()) retained = mutable.value.items
-        mutable.value = ShortsFeedState()
+        reset()
     }
 
     fun refresh() { reset(); if (active) more() }
-    fun trimMemory() { /* Keep the bounded feed and cursor while navigating or using a file picker. */ }
+    fun trimMemory() { /* Keep only the current, bounded feed while it is open. */ }
 
     private fun reset() {
         job?.cancel(); job = null
-        restoring?.cancel(); restoring = null
-        retained = emptyList()
         cursors.clear(); seenChannels.clear(); discovered.clear()
         rotation = 0
         mutable.value = ShortsFeedState()
     }
 
     fun more() {
-        if (!active || restoring?.isActive == true || job?.isActive == true || mutable.value.exhausted) return
+        if (!active || job?.isActive == true || mutable.value.exhausted) return
         if (android.os.SystemClock.elapsedRealtime() < cooldownUntil) {
             mutable.update { it.copy(loading = false, limited = true, error = ErrorCode.RATE_LIMITED.id) }
             return
@@ -164,7 +143,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 }
                 // If the first source only returns previously seen clips, try distinct sources before declaring an empty page.
                 for (offset in 1..3) {
-                    if (!proceed || candidates.size + mutable.value.items.size >= 18 || offset >= queries.size) break
+                    if (!proceed || newCandidateCount(candidates.size, mutable.value.items.size, originalCount) >= 18 || offset >= queries.size) break
                     val alternate = queries[Math.floorMod(turn + offset, queries.size)]
                     if (alternate == query) continue
                     proceed = request {
@@ -219,6 +198,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     exhausted = merged.size >= MAX_ITEMS)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
                 mutable.update { it.copy(loading = false, error = diagnostics.report(ErrorCode.SHORTS, Operation.SHORTS_FEED).code.id) }
             }
         }
@@ -233,3 +213,7 @@ internal fun channelId(url: String?): String? = runCatching {
     val id = uri.path.trimEnd('/').removePrefix("/")
     id.takeIf { it.matches(Regex("channel/UC[A-Za-z0-9_-]+")) || it.matches(Regex("@[A-Za-z0-9_.-]+")) }
 }.getOrNull()
+
+/** Budget belongs to the current load, not the previous pages. */
+internal fun newCandidateCount(pending: Int, current: Int, original: Int): Int =
+    pending + (current - original).coerceAtLeast(0)
