@@ -56,19 +56,31 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
         active = true
         if (retained.isEmpty()) { if (mutable.value.items.isEmpty()) more(); return }
         val old = retained
-        retained = emptyList()
         mutable.value = ShortsFeedState(loading = true)
-        restoring = viewModelScope.launch {
+        // Keep retained candidates until restoration actually succeeds. A quick
+        // tab switch can cancel the database lookup before it returns.
+        restoring = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val self = currentCoroutineContext().job
             try {
                 val prefs = recommendations.state.filterNotNull().first()
                 val seen = recommendations.seenShortIds(old.map { it.id }, library.state.value)
                 ensureActive()
-                mutable.value = ShortsFeedState(old.filter { prefs.allows(it) && it.id !in seen })
+                if (restoring !== self) return@launch
+                val restored = old.filter { prefs.allows(it) && it.id !in seen }
+                retained = emptyList()
+                mutable.value = ShortsFeedState(restored)
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { mutable.value = ShortsFeedState(error = ErrorCode.SHORTS.id) }
-            finally { restoring = null }
-            if (active && mutable.value.items.size < 6) more()
+            catch (_: Exception) {
+                ensureActive()
+                if (restoring !== self) return@launch
+                mutable.value = ShortsFeedState(error = ErrorCode.SHORTS.id)
+            } finally {
+                // A cancelled older job must not clear a newer restoration.
+                if (restoring === self) restoring = null
+            }
+            if (active && restoring == null && mutable.value.items.size < 6) more()
         }
+        restoring?.start()
     }
 
     fun deactivate() {
@@ -164,7 +176,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 }
                 // If the first source only returns previously seen clips, try distinct sources before declaring an empty page.
                 for (offset in 1..3) {
-                    if (!proceed || candidates.size + mutable.value.items.size >= 18 || offset >= queries.size) break
+                    if (!proceed || newCandidateCount(candidates.size, mutable.value.items.size, originalCount) >= 18 || offset >= queries.size) break
                     val alternate = queries[Math.floorMod(turn + offset, queries.size)]
                     if (alternate == query) continue
                     proceed = request {
@@ -233,3 +245,7 @@ internal fun channelId(url: String?): String? = runCatching {
     val id = uri.path.trimEnd('/').removePrefix("/")
     id.takeIf { it.matches(Regex("channel/UC[A-Za-z0-9_-]+")) || it.matches(Regex("@[A-Za-z0-9_.-]+")) }
 }.getOrNull()
+
+/** Count this load's additions, not the historical feed size. */
+internal fun newCandidateCount(pending: Int, current: Int, original: Int): Int =
+    pending + (current - original).coerceAtLeast(0)
