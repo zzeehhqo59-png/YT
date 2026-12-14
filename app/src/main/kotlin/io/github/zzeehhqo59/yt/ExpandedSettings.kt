@@ -234,7 +234,7 @@ internal fun HistoryPrivacyControls(library: LocalLibrary) {
 }
 
 @Composable
-internal fun DownloadSettingsControls(store: OfflineStore, openDownloads: () -> Unit) {
+internal fun DownloadSettingsControls(store: OfflineStore) {
     val quality by store.defaultQuality.collectAsStateWithLifecycle()
     val wifi by store.wifiOnly.collectAsStateWithLifecycle()
     val rows by store.state.collectAsStateWithLifecycle()
@@ -266,7 +266,6 @@ internal fun DownloadSettingsControls(store: OfflineStore, openDownloads: () -> 
     val size = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(bytes / 1_048_576.0)
     Text(if (thai) "ดาวน์โหลดสำเร็จ $complete รายการ · ประมาณ $size MB" else "$complete completed · About $size MB",
         style = MaterialTheme.typography.bodyMedium)
-    OutlinedButton(onClick = openDownloads, modifier = Modifier.fillMaxWidth()) { Text(if (thai) "จัดการดาวน์โหลด" else "Manage downloads") }
     if (failed) Text(if (thai) "บันทึกการตั้งค่าไม่สำเร็จ" else "Could not save settings", color = MaterialTheme.colorScheme.error)
 }
 
