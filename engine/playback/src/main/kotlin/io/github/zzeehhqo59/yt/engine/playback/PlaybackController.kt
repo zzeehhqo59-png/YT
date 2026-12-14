@@ -14,7 +14,9 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 /** Main-thread owner of one player. A view never owns a decoder or stream URL. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackController(context: Context) {
+    private val appContext = context.applicationContext
     private val sources = MediaSourceFactory(context)
+    suspend fun warmShort(option: PlaybackOption) = ShortStartupCache.warm(appContext, option)
     private val exo = ExoPlayer.Builder(context.applicationContext).build().apply {
         setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
