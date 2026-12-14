@@ -19,13 +19,21 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     private var selected: Pair<BrowseTopic, Boolean>? = null
     private var activeKey: String? = null
     private var policy: List<Any>? = null
+    private var exploreQuery: String? = null
+    private var exploreTurn = (System.currentTimeMillis() / 60_000L % 8).toInt()
     private val feed = FeedController(viewModelScope, diagnostics, Operation.HOME_FEED, disk,
         freshOnly = true) { key, token ->
         val prefs = recommendations.state.value ?: RecommendationSettings(enabled = false)
         val topic = BrowseTopic.valueOf(key.substringBefore(':'))
         val thai = key.endsWith(":th")
         if (topic == BrowseTopic.HOME) engine.personalizedHome(token, library.state.value, prefs)
-        else extractor.search(topic.query(thai), token)
+        else if (topic == BrowseTopic.DISCOVER) {
+            val choices = if (thai) listOf("คลิปใหม่วันนี้", "เทคโนโลยี วิทยาศาสตร์", "เที่ยวไทย อาหาร", "เกม ดนตรี", "สารคดี เรื่องน่ารู้", "ข่าวบันเทิง", "สัตว์ ธรรมชาติ", "งานอดิเรก ไลฟ์สไตล์")
+                else listOf("new videos today", "science technology", "travel food", "gaming music", "documentary discoveries", "entertainment", "animals nature", "hobbies lifestyle")
+            val query = if (token == null) choices[Math.floorMod(exploreTurn++, choices.size)].also { exploreQuery = it }
+                else requireNotNull(exploreQuery)
+            extractor.search(query, token)
+        } else extractor.search(topic.query(thai), token)
     }
     private val mutableClear = MutableStateFlow(FeedCacheClearState.IDLE)
     val cacheClear = mutableClear.asStateFlow()
@@ -44,7 +52,7 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
             catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
         }
         viewModelScope.launch {
-            combine(recommendations.state.map { it?.let { p -> listOf(p.enabled, p.resetAt, p.exploration, p.refreshAt, p.shortTermResetAt) } }.distinctUntilChanged(),
+            combine(recommendations.state.map { it?.let { p -> listOf(p.enabled, p.resetAt, p.refreshAt, p.shortTermResetAt) } }.distinctUntilChanged(),
                 library.state.map { it.loaded || it.error != null }.distinctUntilChanged()) { p, ready -> p to ready }
                 .collect { (next, ready) ->
                     if (next == null || !ready) return@collect
@@ -82,6 +90,7 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     fun deactivate() {
         selected = null
         activeKey = null
+        exploreQuery = null
         feed.clear()
     }
     fun more() = feed.more()

@@ -216,6 +216,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         watch.openOffline(row.video, option)
         presentation = PlaybackPresentation.WATCH.name
     }
+    fun openOfflineList(rows: List<OfflineEntry>) {
+        val items = rows.mapNotNull { row -> offline.option(row)?.let { row.video to it } }
+        if (items.isEmpty()) return
+        queueOpen = false
+        watch.playAllOffline(items)
+        presentation = PlaybackPresentation.WATCH.name
+    }
     fun remotePlaylist(playlist: ChannelPlaylist, download: Boolean) {
         if (playlistBusy) return
         playlistBusy = true
@@ -461,7 +468,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     SubscriptionFeedScreen(local, library, subscriptions, ::openVideo, ::openChannel, showMembers = showMembers, scrollRequest = subScrollRequest, recommendations = recSettings)
                 }
                 Destination.PROFILE -> when {
-                    downloadsOpen -> OfflineScreen(offline, { downloadsOpen = false }, ::openOffline, playback.activeId)
+                    downloadsOpen -> OfflineScreen(offline, { downloadsOpen = false }, ::openOffline, playback.activeId, ::openOfflineList)
                     playlistsOpen -> holder.SaveableStateProvider("playlists:" + (playlistTarget ?: "all")) {
                         PlaylistScreen(local, library, ::closePlaylists, ::openVideo, ::openChannel, playlistTarget, ::playAll, ::downloadAll)
                     }

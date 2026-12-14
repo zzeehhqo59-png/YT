@@ -78,7 +78,7 @@ internal class OfflineStore private constructor(context: Context) {
             if (old == null || old.status == OfflineStatus.COMPLETE ||
                 (old.shared != null && old.status == OfflineStatus.FAILED)) {
                 // Keep any prior private media until the verified shared record is committed.
-                put(row)
+                if (old != row) put(row)
             }
         }
         rows.value.toList().filter {

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 
 @Composable
@@ -21,11 +22,11 @@ fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh
     var topic by remember { mutableStateOf(BrowseTopic.HOME.name) }
     val effectiveTopic = if (topic in hiddenTopics) BrowseTopic.HOME.name else topic
     val latestOnLeave by rememberUpdatedState(onLeave)
-    DisposableEffect(Unit) { onDispose { latestOnLeave() } }
     val thai = LocalConfiguration.current.locales[0].language == "th"
-    LaunchedEffect(effectiveTopic, thai) {
-        topic = effectiveTopic
+    LaunchedEffect(effectiveTopic) { topic = effectiveTopic }
+    LifecycleStartEffect(effectiveTopic, thai) {
         select(BrowseTopic.valueOf(effectiveTopic), thai)
+        onStopOrDispose { latestOnLeave() }
     }
     val expectedKey = effectiveTopic + if (thai) ":th" else ":en"
     val visibleState = if (state.feedKey == expectedKey) state else FeedState(loading = true)
@@ -61,6 +62,9 @@ fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh
                         else if (thai) "เปิดการเรียนรู้เพื่อรับคำแนะนำ" else "Enable learning for recommendations"
                     } else stringResource(R.string.feed_discovery), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (effectiveTopic == BrowseTopic.HOME.name && visibleState.loaded && visibleState.items.isEmpty() && visibleState.error == null) {
+                        Text(if (thai) "ยังไม่มีคลิปแนะนำจากความสนใจ ลองค้นหา ดูวิดีโอ หรือติดตามช่อง" else "No interest-based recommendations yet. Search, watch, or subscribe to channels.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

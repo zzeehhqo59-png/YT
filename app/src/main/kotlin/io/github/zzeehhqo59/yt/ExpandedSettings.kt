@@ -3,6 +3,8 @@ package io.github.zzeehhqo59.yt
 import android.app.LocaleManager
 import android.os.Build
 import android.os.LocaleList
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -238,6 +240,7 @@ internal fun DownloadSettingsControls(store: OfflineStore) {
     val quality by store.defaultQuality.collectAsStateWithLifecycle()
     val wifi by store.wifiOnly.collectAsStateWithLifecycle()
     val rows by store.state.collectAsStateWithLifecycle()
+    val folder by store.recoveryFolder.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val thai = LocalConfiguration.current.locales[0].language == "th"
     var busy by remember { mutableStateOf(false) }
@@ -251,6 +254,9 @@ internal fun DownloadSettingsControls(store: OfflineStore) {
             finally { busy = false }
         }
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) save { store.selectRecoveryFolder(uri); Unit }
+    }
     SettingsChoice(if (thai) "คุณภาพดาวน์โหลดเริ่มต้น" else "Default download quality",
         if (thai) "เลือกไว้ในหน้าดาวน์โหลดตามสตรีมที่มีจริง" else "Preselect quality in the download dialog using available streams.",
         quality, OfflineStore.DOWNLOAD_QUALITIES,
@@ -261,12 +267,32 @@ internal fun DownloadSettingsControls(store: OfflineStore) {
         if (thai) "ใช้กับงานใหม่หรืองานที่เริ่มดาวน์โหลดต่อ ผ่าน Wi-Fi ที่ไม่คิดค่าบริการ" else "New and resumed jobs use unmetered Wi-Fi.",
         wifi, !busy) { save { store.setWifi(it) } }
     HorizontalDivider()
+    Text(if (thai) "โฟลเดอร์ดาวน์โหลดและกู้คืน" else "Download and recovery folder", style = MaterialTheme.typography.titleMedium)
+    Text(if (thai) "เลือกโฟลเดอร์เฉพาะ YT บนเครื่องหรือ SD card ห้ามลบโฟลเดอร์นี้ หากติดตั้งแอปใหม่ให้เลือกโฟลเดอร์เดิมเพื่อกู้คืน"
+        else "Choose a dedicated YT folder on local storage or SD card. Keep it when uninstalling; select the same folder after reinstall.",
+        style = MaterialTheme.typography.bodySmall)
+    val available = folder != null && store.hasRecoveryFolder()
+    Text(if (available) if (thai) "อนุญาตโฟลเดอร์แล้ว" else "Folder authorized"
+        else if (thai) "ยังไม่ได้อนุญาตโฟลเดอร์" else "Folder not authorized")
+    OutlinedButton(onClick = { picker.launch(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        Text(if (thai) "เลือก / กู้คืนจากโฟลเดอร์" else "Choose / restore folder")
+    }
+    OutlinedButton(onClick = { save { store.recoverDownloads(); Unit } }, enabled = available && !busy, modifier = Modifier.fillMaxWidth()) {
+        Text(if (thai) "สแกนและย้ายไฟล์เดิม" else "Scan and migrate existing downloads")
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    val archived = rows.count { it.status == OfflineStatus.COMPLETE && it.shared != null }
+    val localOnly = rows.count { it.status == OfflineStatus.COMPLETE && it.shared == null }
+    Text(if (thai) "กู้คืนได้ $archived รายการ · ยังอยู่เฉพาะในแอป $localOnly รายการ"
+        else "$archived recoverable · $localOnly app-only", style = MaterialTheme.typography.bodySmall)
+    if (localOnly > 0) Text(if (thai) "อย่าถอนการติดตั้งจนกว่าจะย้ายไฟล์เดิมครบ" else "Do not uninstall until migration is complete.",
+        color = MaterialTheme.colorScheme.error)
     val complete = rows.count { it.status == OfflineStatus.COMPLETE }
     val bytes = rows.sumOf { it.bytes.coerceAtLeast(0) }
     val size = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(bytes / 1_048_576.0)
     Text(if (thai) "ดาวน์โหลดสำเร็จ $complete รายการ · ประมาณ $size MB" else "$complete completed · About $size MB",
         style = MaterialTheme.typography.bodyMedium)
-    if (failed) Text(if (thai) "บันทึกการตั้งค่าไม่สำเร็จ" else "Could not save settings", color = MaterialTheme.colorScheme.error)
+    if (failed) Text(if (thai) "ดำเนินการไม่สำเร็จ ตรวจสอบสิทธิ์ พื้นที่ว่าง หรือพักงานที่กำลังดาวน์โหลด" else "Operation failed. Check folder permission, space, or pause active downloads.", color = MaterialTheme.colorScheme.error)
 }
 
 @Composable

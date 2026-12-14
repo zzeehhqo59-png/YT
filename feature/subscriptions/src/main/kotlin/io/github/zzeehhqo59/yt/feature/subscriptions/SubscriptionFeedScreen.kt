@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.zzeehhqo59.yt.core.database.*
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.ChannelAvatar
@@ -73,7 +74,10 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
     val rawFeed by vm.state.collectAsStateWithLifecycle()
     val matchingFeed = if (rawFeed.channelIds == ids) rawFeed else SubscriptionFeedState(total = ids.size, loading = ids.isNotEmpty())
     val feed = if (showMembers) matchingFeed else matchingFeed.copy(items = matchingFeed.items.filterNot { it.membersOnly })
-    LaunchedEffect(snapshot.loaded, ids) { if (snapshot.loaded) vm.open(ids, prioritizeSubscribedChannels(snapshot, recommendations)) }
+    LifecycleStartEffect(snapshot.loaded, ids) {
+        if (snapshot.loaded) vm.open(ids, prioritizeSubscribedChannels(snapshot, recommendations))
+        onStopOrDispose { vm.deactivate() }
+    }
     LaunchedEffect(snapshot.loaded, selected) { if (snapshot.loaded && selected == null) selectedId = null }
     LaunchedEffect(snapshot.loaded, channels.map { it.id }, feed.generation) {
         if (snapshot.loaded) vm.repairAvatars(channels, library)
@@ -87,8 +91,8 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
         return if (video.channelAvatarUrl.isNullOrBlank() && owner != null)
             video.copy(channelAvatarUrl = owner.avatarUrl) else video
     }
-    var shelfIds by rememberSaveable(ids.joinToString(",")) { mutableStateOf(arrayListOf<String>()) }
-    var shelfGeneration by rememberSaveable(ids.joinToString(",")) { mutableIntStateOf(-1) }
+    var shelfIds by remember(ids, feed.generation) { mutableStateOf(arrayListOf<String>()) }
+    var shelfGeneration by remember(ids, feed.generation) { mutableIntStateOf(-1) }
     val policy = recommendations?.let { it.enabled to it.resetAt }
     var shelfPolicy by remember { mutableStateOf(policy) }
     LaunchedEffect(feed.generation, feed.loading, feed.items.map { it.id }, policy, showMembers) {
