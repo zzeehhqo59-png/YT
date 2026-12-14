@@ -48,6 +48,7 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val videoId = inputData.getString("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return@withContext Result.failure()
         val revision = inputData.getString("revision") ?: return@withContext Result.failure()
+        if (!store.active(videoId, revision)) return@withContext Result.success()
         // Do not spend the ordinary Worker runtime budget waiting behind a long download.
         if (!serial.tryLock()) return@withContext Result.retry()
         try {
@@ -96,7 +97,7 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         })
                         finished += bytes
                     }
-                    store.complete(row.copy(video = plan.video, status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
+                    store.complete(row.copy(video = plan.video.copy(isShort = row.video.isShort || plan.video.isShort), status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
                         actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED), revision)
                     Result.success()
                 } catch (cancel: CancellationException) { throw cancel }

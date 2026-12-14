@@ -39,28 +39,33 @@ internal class OfflineStore private constructor(context: Context) {
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val archive = OfflineArchive(app)
     private val archiveLock = Mutex()
+    private var folderChanging = false
     private val folderSetting = MutableStateFlow(prefs.getString("recovery_tree", null))
     val recoveryFolder = folderSetting.asStateFlow()
     private val mutableRecoveryIssues = MutableStateFlow(0)
     val recoveryIssues = mutableRecoveryIssues.asStateFlow()
     fun hasRecoveryFolder(): Boolean = folderSetting.value?.let { archive.granted(Uri.parse(it)) } == true
     suspend fun selectRecoveryFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
-        val old = folderSetting.value
-        require(old == null || old == tree.toString() || rows.value.none { it.shared != null }) {
-            "Select the existing folder while it contains downloads"
+        synchronized(this@OfflineStore) {
+            val old = folderSetting.value
+            require(!folderChanging && (old == null || old == tree.toString() || rows.value.none { it.shared != null })) {
+                "Select the existing folder while it contains downloads, or detach its records"
+            }
+            require(rows.value.none { it.status in setOf(OfflineStatus.QUEUED, OfflineStatus.DOWNLOADING, OfflineStatus.DELETING) }) {
+                "Pause active downloads before changing the folder"
+            }
+            folderChanging = true
         }
-        require(rows.value.none { it.status in setOf(OfflineStatus.QUEUED, OfflineStatus.DOWNLOADING, OfflineStatus.DELETING) }) {
-            "Pause active downloads before changing the folder"
-        }
-        archive.grant(tree)
-        archiveLock.withLock {
-            // Read before committing the new folder. A failed permission/scan cannot replace the old setting.
-            val recovered = archive.scan(tree, verifyContents = true)
-            check(prefs.edit().putString("recovery_tree", tree.toString()).commit())
-            folderSetting.value = tree.toString()
-            mergeArchive(recovered, tree)
-        }
-        migrateLocalDownloads()
+        try {
+            archive.grant(tree)
+            archiveLock.withLock {
+                val recovered = archive.scan(tree, verifyContents = true)
+                check(prefs.edit().putString("recovery_tree", tree.toString()).commit())
+                folderSetting.value = tree.toString()
+                mergeArchive(recovered, tree)
+            }
+            migrateLocalDownloads()
+        } finally { synchronized(this@OfflineStore) { folderChanging = false } }
     }
     suspend fun recoverDownloads(): Int = withContext(Dispatchers.IO) {
         val tree = folderSetting.value?.let(Uri::parse) ?: return@withContext 0
@@ -78,6 +83,7 @@ internal class OfflineStore private constructor(context: Context) {
         for (row in recovered) {
             val old = entry(row.video.id)
             if (old == null && rows.value.size >= 500) continue
+            if (old?.error == "unverified" && !scan.contentsVerified) continue
             if (old == null || (old.shared != null && old.status in setOf(OfflineStatus.COMPLETE, OfflineStatus.FAILED)) ||
                 (old.status == OfflineStatus.COMPLETE && old.shared == null && old.revision == row.revision && old.bytes == row.bytes)) {
                 // Keep any prior private media until the verified shared record is committed.
@@ -99,7 +105,9 @@ internal class OfflineStore private constructor(context: Context) {
                 val row = entry(snapshot.video.id) ?: return@withLock
                 if (row.status != OfflineStatus.COMPLETE || row.shared != null || localOption(row) == null) return@withLock
                 val tree = folderSetting.value?.let(Uri::parse) ?: return@withLock
-                val files = archiveLock.withLock { archive.write(tree, row, encode(row), folder(row.video.id)) }
+                val files = try { archiveLock.withLock { archive.write(tree, row, encode(row), folder(row.video.id)) } }
+                catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { mutableRecoveryIssues.value += 1; return@withLock }
                 val saved = synchronized(this) {
                     if (entry(row.video.id)?.let { it.revision == row.revision && it.status == OfflineStatus.COMPLETE && it.shared == null } != true) false
                     else { put(row.copy(shared = files, error = null)); true }
@@ -108,7 +116,7 @@ internal class OfflineStore private constructor(context: Context) {
                     // An old private file may still be in use by the player. Clean it only
                     // after a later process start has verified the shared record again.
                     count++
-                } else archiveLock.withLock { archive.delete(files) }
+                } // Retain a verified archive if its index commit lost a race.
             }
         }
         return count
@@ -123,10 +131,8 @@ internal class OfflineStore private constructor(context: Context) {
             catch (_: Exception) { null }
         } else null
         val saved = update(row.video.id, revision) { row.copy(shared = files, error = if (files == null) "not_archived" else null) }
-        if (files != null) {
-            if (saved) folder(row.video.id).deleteRecursively()
-            else archiveLock.withLock { archive.delete(files) }
-        }
+        if (files != null && saved) folder(row.video.id).deleteRecursively()
+        // A successfully published archive is recoverable even if the row was paused or removed concurrently.
         return saved
     }
     internal fun lock(id: String) = locks.getOrPut(id) { Mutex() }
@@ -188,7 +194,7 @@ internal class OfflineStore private constructor(context: Context) {
             if (!validId(video.id) || video.membersOnly) continue
             val accepted = synchronized(this@OfflineStore) {
                 val old = entry(video.id)
-                if (old != null || rows.value.size >= 500) false
+                if (folderChanging || old != null || rows.value.size >= 500) false
                 else {
                     val row = OfflineEntry(video, choice, wifi, UUID.randomUUID().toString())
                     put(row)
@@ -206,6 +212,7 @@ internal class OfflineStore private constructor(context: Context) {
             .setInputData(workDataOf("id" to row.video.id, "revision" to row.revision))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(if (row.wifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
                 .setRequiresStorageNotLow(true).build())
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, java.util.concurrent.TimeUnit.SECONDS)
             .addTag("yt-offline").build()
         work.enqueueUniqueWork(workName(row), ExistingWorkPolicy.KEEP, request)
     }
@@ -223,7 +230,7 @@ internal class OfflineStore private constructor(context: Context) {
     suspend fun resume(id: String) = withContext(Dispatchers.IO) {
         synchronized(this@OfflineStore) {
             val old = entry(id) ?: return@synchronized
-            if (old.shared == null && old.status in setOf(OfflineStatus.PAUSED, OfflineStatus.FAILED)) {
+            if (!folderChanging && hasRecoveryFolder() && old.shared == null && old.status in setOf(OfflineStatus.PAUSED, OfflineStatus.FAILED)) {
                 val row = old.copy(revision = UUID.randomUUID().toString(), status = OfflineStatus.QUEUED, error = null, wifi = wifiSetting.value, failures = 0)
                 put(row)
                 schedule(row)
@@ -244,7 +251,7 @@ internal class OfflineStore private constructor(context: Context) {
                 check(folder(id).deleteRecursively()) { "Could not remove offline files" }
             } catch (failure: Exception) {
                 synchronized(this@OfflineStore) {
-                    if (entry(id)?.revision == old.revision) put(old)
+                    if (entry(id)?.revision == old.revision) put(if (old.status == OfflineStatus.DELETING) old.copy(status = OfflineStatus.FAILED, error = "delete_failed") else old)
                 }
                 throw failure
             }
@@ -294,7 +301,9 @@ internal class OfflineStore private constructor(context: Context) {
         }
         for (row in state.value) {
             when (row.status) {
-                OfflineStatus.DELETING -> remove(row.video.id)
+                OfflineStatus.DELETING -> try { remove(row.video.id) }
+                    catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                    catch (_: Exception) { mutableRecoveryIssues.value += 1 }
                 OfflineStatus.QUEUED, OfflineStatus.DOWNLOADING -> {
                     val info = work.getWorkInfosForUniqueWork(workName(row)).get()
                     if (info.isEmpty()) schedule(row)
@@ -327,10 +336,10 @@ internal class OfflineStore private constructor(context: Context) {
         val video = File(dir, "video.media")
         val audio = File(dir, "audio.media")
         if (row.choice.audioOnly) {
-            if (!audio.isFile || audio.length() <= 0L) return null
+            if (!audio.isFile || !validArchiveTracks(true, false, 0, audio.length(), row.bytes)) return null
             return PlaybackOption("offline-audio", null, SourceKind.PROGRESSIVE, Uri.fromFile(audio).toString())
         }
-        if (!video.isFile || video.length() <= 0L || (row.merged && (!audio.isFile || audio.length() <= 0L))) return null
+        if (!video.isFile || (row.merged && !audio.isFile) || !validArchiveTracks(false, row.merged, video.length(), if (row.merged) audio.length() else 0L, row.bytes)) return null
         return PlaybackOption("offline", row.actualHeight, if (row.merged) SourceKind.MERGED else SourceKind.PROGRESSIVE,
             Uri.fromFile(video).toString(), if (row.merged) Uri.fromFile(audio).toString() else null)
     }
@@ -350,8 +359,8 @@ internal class OfflineStore private constructor(context: Context) {
     }
     private fun decode(j: JSONObject): OfflineEntry {
         fun optional(key: String): String? = if (j.isNull(key)) null else j.getString(key)
-        val v = VideoSummary(j.getString("id"), j.getString("title"), j.getString("channel"), optional("thumb"),
-            if (j.isNull("duration")) null else j.getLong("duration"), isShort = j.optBoolean("short"), channelUrl = optional("channelUrl"))
+        val v = VideoSummary(j.getString("id"), j.getString("title"), j.getString("channel"), optional("thumb")?.takeIf { safeOfflineUrl(it, false) },
+            if (j.isNull("duration")) null else j.getLong("duration"), isShort = j.optBoolean("short"), channelUrl = optional("channelUrl")?.takeIf { safeOfflineUrl(it, true) })
         return OfflineEntry(v, OfflineChoice(if (j.isNull("height")) null else j.getInt("height"), j.optBoolean("audio")),
             j.optBoolean("wifi", true), j.getString("rev"), OfflineStatus.valueOf(j.getString("status")),
             j.optLong("bytes"), j.optLong("total"), if (j.isNull("actual")) null else j.getInt("actual"),
@@ -369,3 +378,12 @@ internal class OfflineStore private constructor(context: Context) {
         }
     }
 }
+
+internal fun safeOfflineUrl(value: String, channel: Boolean): Boolean = runCatching {
+    val uri = java.net.URI(value)
+    val host = uri.host.orEmpty().lowercase(java.util.Locale.ROOT)
+    uri.scheme == "https" && uri.userInfo == null && uri.port in listOf(-1, 443) &&
+        (if (channel) host in setOf("youtube.com", "www.youtube.com", "m.youtube.com") &&
+            listOf("/channel/", "/@", "/user/", "/c/").any { uri.path.orEmpty().startsWith(it) }
+        else listOf("ytimg.com", "googleusercontent.com", "ggpht.com").any { host == it || host.endsWith(".$it") })
+}.getOrDefault(false)

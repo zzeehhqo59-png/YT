@@ -18,7 +18,7 @@ import java.util.UUID
 internal data class SharedOfflineFiles(val tree: String, val directory: String,
                                       val video: String?, val audio: String?)
 internal data class ArchivedOffline(val metadata: JSONObject, val files: SharedOfflineFiles, val created: Long)
-internal data class ArchiveScan(val records: List<ArchivedOffline>, val unverified: Set<String>)
+internal data class ArchiveScan(val records: List<ArchivedOffline>, val unverified: Set<String>, val contentsVerified: Boolean)
 
 /** Local SAF documents only. A record is published last, after both media tracks are verified. */
 internal class OfflineArchive(context: Context) {
@@ -66,13 +66,29 @@ internal class OfflineArchive(context: Context) {
             }
             output.toByteArray()
         } ?: throw IOException("Cannot read record")
-        return JSONObject(bytes.toString(Charsets.UTF_8))
+        val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (ch in text) {
+            require(ch != '\u0000')
+            if (quoted) {
+                if (escaped) escaped = false else if (ch == '\\') escaped = true else if (ch == '"') quoted = false
+            } else when (ch) {
+                '"' -> quoted = true
+                '{', '[' -> { depth++; require(depth <= 12) }
+                '}', ']' -> { depth--; require(depth >= 0) }
+                '\'', '/', '#' -> error("Invalid JSON")
+            }
+        }
+        require(depth == 0 && !quoted)
+        return JSONObject(text)
     }
 
     private suspend fun record(tree: Uri, directory: Doc, verifyContents: Boolean = false): ArchivedOffline? {
         val match = DIRECTORY.matchEntire(directory.name) ?: return null
         val docs = children(tree, directory.uri)
-        val manifest = docs.singleOrNull { it.name == "entry.json" && it.size in 1L..65_536L } ?: return null
+        val manifest = docs.singleOrNull { it.name == "entry.json" && it.mime != Document.MIME_TYPE_DIR && it.size in 1L..65_536L } ?: return null
         val json = try { readMetadata(manifest.uri) }
         catch (_: org.json.JSONException) { return null }
         catch (_: IllegalArgumentException) { return null }
@@ -83,8 +99,8 @@ internal class OfflineArchive(context: Context) {
         val videoSize = json.optLong("videoBytes", -1)
         val audioSize = json.optLong("audioBytes", -1)
         if (!validArchiveTracks(entry.optBoolean("audio"), entry.optBoolean("merged"), videoSize, audioSize, entry.optLong("bytes"))) return null
-        val video = if (videoSize > 0) docs.singleOrNull { it.name == "video.bin" && it.size == videoSize } ?: return null else null
-        val audio = if (audioSize > 0) docs.singleOrNull { it.name == "audio.bin" && it.size == audioSize } ?: return null else null
+        val video = if (videoSize > 0) docs.singleOrNull { it.name == "video.bin" && it.mime != Document.MIME_TYPE_DIR && it.size == videoSize } ?: return null else null
+        val audio = if (audioSize > 0) docs.singleOrNull { it.name == "audio.bin" && it.mime != Document.MIME_TYPE_DIR && it.size == audioSize } ?: return null else null
         if (schema == 2) {
             val videoHash = json.optString("videoSha256")
             val audioHash = json.optString("audioSha256")
@@ -111,7 +127,7 @@ internal class OfflineArchive(context: Context) {
             catch (_: Exception) { unverified.add(id) }
         }
         check(granted(tree))
-        return ArchiveScan(output.sortedByDescending { it.created }.distinctBy { it.metadata.optString("id") }.take(500), unverified)
+        return ArchiveScan(output.sortedByDescending { it.created }.distinctBy { it.metadata.optString("id") }.take(500), unverified, verifyContents)
     }
 
     private suspend fun digest(uri: Uri, expected: Long): String =
