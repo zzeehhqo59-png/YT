@@ -28,13 +28,13 @@ class PlaybackController(context: Context) {
     fun prepare(option: PlaybackOption, positionMs: Long, play: Boolean, speed: Float,
                 preferredHeight: Int? = null, caption: PlaybackCaption? = null, preferredAudioLanguage: String? = null, preferredCaptionLanguage: String? = null,
                 captionsEnabled: Boolean = caption != null || preferredCaptionLanguage != null,
-                summary: VideoSummary? = null, videoEnabled: Boolean = true) {
+                summary: VideoSummary? = null, videoEnabled: Boolean = true, shortCache: Boolean = false, adaptiveCap: Boolean = false) {
         // Reset any previous video cap before preparing the next stream.
         val height = if (QualitySelector.adaptive(option)) preferredHeight else null
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !videoEnabled)
             .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
-            .setForceHighestSupportedBitrate(height != null)
+            .setForceHighestSupportedBitrate(height != null && !adaptiveCap)
             .setForceLowestBitrate(false)
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setPreferredAudioLanguage(preferredAudioLanguage)
@@ -42,7 +42,7 @@ class PlaybackController(context: Context) {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captionsEnabled)
             .setPreferredTextLanguage(caption?.language ?: preferredCaptionLanguage)
             .build()
-        exo.setMediaSource(sources.create(option, caption, summary), if (positionMs > 0) positionMs else C.TIME_UNSET)
+        exo.setMediaSource(sources.create(option, caption, summary, shortCache), if (positionMs > 0) positionMs else C.TIME_UNSET)
         exo.setPlaybackSpeed(speed)
         exo.playWhenReady = play
         exo.prepare()
@@ -51,6 +51,11 @@ class PlaybackController(context: Context) {
     fun setVideoEnabled(enabled: Boolean) {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled).build()
+    }
+    fun updateAdaptiveCap(height: Int?) {
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
+            .setForceHighestSupportedBitrate(false).build()
     }
     fun pause() { exo.pause() }
     fun stop() { exo.stop(); exo.clearMediaItems() }
