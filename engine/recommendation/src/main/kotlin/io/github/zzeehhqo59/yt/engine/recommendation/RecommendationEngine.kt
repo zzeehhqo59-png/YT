@@ -66,7 +66,10 @@ class RecommendationEngine(private val extractor: VideoExtractor,
         return withContext(Dispatchers.Default) {
             // Quotas are target pool proportions; redistribute unused slots among available sources.
             val selected = pools.flatMap { (source, items) ->
-                items.filter(settings::allows).sortedBy { it.id in recentIds }.take(source.quota).map { Candidate(it, source) }
+                val discovery = source == CandidateSource.DISCOVERY || source == CandidateSource.EXPLORE
+                val scale = if (discovery) 1.0 + settings.exploration / 25.0 else (1.0 - settings.exploration / 125.0)
+                val quota = (source.quota * scale).toInt().coerceAtLeast(1)
+                items.filter(settings::allows).sortedBy { it.id in recentIds }.take(quota).map { Candidate(it, source) }
             }.distinctBy { it.video.id }.toMutableList()
             val ids = selected.mapTo(hashSetOf()) { it.video.id }
             pools.forEach { (source, items) ->
