@@ -69,7 +69,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         ids = next
         entries.clear(); visited.clear(); failures.clear()
         mutable.value = SubscriptionFeedState(total = ids.size, channelIds = ids)
-        load(force = false)
+        load()
     }
 
     fun deactivate() {
@@ -87,19 +87,19 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         generation++
         visited.clear(); failures.clear()
         entries.clear()
-        load(force = true)
+        load()
     }
 
     fun more() {
         if (job?.isActive == true) return
-        load(force = false)
+        load()
     }
 
     fun retry() {
         if (job?.isActive == true) return
         visited.removeAll(failures)
         failures.clear()
-        load(force = true)
+        load()
     }
 
     private fun publish(loading: Boolean) {
@@ -114,7 +114,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
             }, ids, generation)
     }
 
-    private fun load(force: Boolean) {
+    private fun load() {
         if (clearing) return
         if (ids.isEmpty()) { publish(false); return }
         val selected = ids
@@ -142,8 +142,6 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
                             page.continuation?.takeUnless { it == token || page.items.isEmpty() || merged.size >= CachePolicy.MAX_ITEMS }, false)
                         visited.add(id)
                         failures.remove(id)
-                    } catch (cancel: CancellationException) { throw cancel }
-                        catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (failure: Exception) {
                         ensureActive()

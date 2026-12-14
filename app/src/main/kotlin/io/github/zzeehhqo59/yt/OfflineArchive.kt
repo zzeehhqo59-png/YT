@@ -71,7 +71,7 @@ internal class OfflineArchive(context: Context) {
     private fun record(tree: Uri, directory: Doc): ArchivedOffline? {
         val match = DIRECTORY.matchEntire(directory.name) ?: return null
         val docs = children(tree, directory.uri)
-        val manifest = docs.singleOrNull { it.name == "entry.json" && it.size in 1..65_536 } ?: return null
+        val manifest = docs.singleOrNull { it.name == "entry.json" && it.size in 1L..65_536L } ?: return null
         val json = try { readMetadata(manifest.uri) }
         catch (_: org.json.JSONException) { return null }
         catch (_: IllegalArgumentException) { return null }
@@ -127,8 +127,17 @@ internal class OfflineArchive(context: Context) {
     suspend fun write(tree: Uri, entry: OfflineEntry, metadata: JSONObject, local: File): SharedOfflineFiles {
         check(granted(tree))
         require(entry.status == OfflineStatus.COMPLETE)
-        val name = "YT_" + entry.video.id + "_" + UUID.randomUUID().toString()
         val parent = root(tree)
+        // A crash after publishing a valid record must not create a second copy on retry.
+        val sameId = children(tree, parent).filter {
+            it.mime == Document.MIME_TYPE_DIR && DIRECTORY.matchEntire(it.name)?.groupValues?.get(1) == entry.video.id
+        }.mapNotNull { record(tree, it) }
+        sameId.firstOrNull {
+            it.metadata.optString("rev") == entry.revision && it.metadata.optLong("bytes") == entry.bytes &&
+                it.metadata.optBoolean("audio") == entry.choice.audioOnly && it.metadata.optBoolean("merged") == entry.merged
+        }?.let { return it.files }
+        check(sameId.isEmpty()) { "A different recovered copy already exists" }
+        val name = "YT_" + entry.video.id + "_" + UUID.randomUUID().toString()
         val dir = create(parent, Document.MIME_TYPE_DIR, name)
         var completed = false
         try {
@@ -146,8 +155,9 @@ internal class OfflineArchive(context: Context) {
                 it.write(json.toString().toByteArray(Charsets.UTF_8))
                 it.flush()
             }
-            val verified = record(tree, Doc(dir, name, Document.MIME_TYPE_DIR, -1L))
-                ?: throw IOException("Archive verification failed")
+            val actual = children(tree, parent).singleOrNull { it.uri == dir && it.name == name && it.mime == Document.MIME_TYPE_DIR }
+                ?: throw IOException("Archive directory verification failed")
+            val verified = record(tree, actual) ?: throw IOException("Archive verification failed")
             completed = true
             return verified.files
         } finally {
@@ -162,8 +172,16 @@ internal class OfflineArchive(context: Context) {
         // Never remove arbitrary files supplied by a record. Only a direct, YT-named child.
         val target = children(tree, root(tree)).singleOrNull { it.uri == directory } ?: return
         check(target.mime == Document.MIME_TYPE_DIR && DIRECTORY.matches(target.name))
-        try { check(DocumentsContract.deleteDocument(resolver, directory)) }
-        catch (_: FileNotFoundException) { /* The selected directory was already removed. */ }
+        try {
+            val contents = children(tree, directory)
+            // Delete only media created by YT. Leave unrelated files untouched.
+            if (contents.all { it.name in setOf("entry.json", "video.bin", "audio.bin") }) {
+                check(DocumentsContract.deleteDocument(resolver, directory))
+            } else {
+                contents.filter { it.name in setOf("entry.json", "video.bin", "audio.bin") && it.mime != Document.MIME_TYPE_DIR }
+                    .forEach { check(DocumentsContract.deleteDocument(resolver, it.uri)) }
+            }
+        } catch (_: FileNotFoundException) { /* The selected directory was already removed. */ }
     }
 
     companion object {

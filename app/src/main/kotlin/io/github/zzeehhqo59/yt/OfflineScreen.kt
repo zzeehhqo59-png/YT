@@ -174,6 +174,7 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                             OfflineStatus.FAILED -> when (row.error) {
                                 "unsupported" -> if (thai) "ไม่รองรับสตรีมนี้" else "Unsupported stream"
                                 "space" -> if (thai) "พื้นที่ไม่เพียงพอ" else "Insufficient space"
+                                "missing" -> if (thai) "ไม่พบไฟล์เดิม · ตรวจโฟลเดอร์กู้คืน" else "Files missing · check recovery folder"
                                 else -> if (thai) "ดาวน์โหลดไม่สำเร็จ" else "Download failed"
                             }
                             OfflineStatus.DELETING -> if (thai) "กำลังลบ" else "Deleting"

@@ -75,8 +75,8 @@ internal class OfflineStore private constructor(context: Context) {
         for (row in recovered) {
             val old = entry(row.video.id)
             if (old == null && rows.value.size >= 500) continue
-            if (old == null || old.status == OfflineStatus.COMPLETE ||
-                (old.shared != null && old.status == OfflineStatus.FAILED)) {
+            if (old == null || (old.shared != null && old.status in setOf(OfflineStatus.COMPLETE, OfflineStatus.FAILED)) ||
+                (old.status == OfflineStatus.COMPLETE && old.shared == null && old.revision == row.revision && old.bytes == row.bytes)) {
                 // Keep any prior private media until the verified shared record is committed.
                 if (old != row) put(row)
             }
@@ -98,8 +98,8 @@ internal class OfflineStore private constructor(context: Context) {
                     else { put(row.copy(shared = files, error = null)); true }
                 }
                 if (saved) {
-                    // The media is now canonical in the user-selected folder. Private staging is redundant.
-                    folder(row.video.id).deleteRecursively()
+                    // An old private file may still be in use by the player. Clean it only
+                    // after a later process start has verified the shared record again.
                     count++
                 } else archiveLock.withLock { archive.delete(files) }
             }
@@ -124,6 +124,7 @@ internal class OfflineStore private constructor(context: Context) {
     }
     internal fun lock(id: String) = locks.getOrPut(id) { Mutex() }
     private val rows = MutableStateFlow(read())
+    private val startupArchived = rows.value.filter { it.shared != null && it.status == OfflineStatus.COMPLETE }.map { it.video.id }.toMutableSet()
     val state = rows.asStateFlow()
     private val wifiSetting = MutableStateFlow(prefs.getBoolean("wifi", true))
     val wifiOnly = wifiSetting.asStateFlow()
@@ -247,6 +248,11 @@ internal class OfflineStore private constructor(context: Context) {
     suspend fun reconcile() = withContext(Dispatchers.IO) {
         folderSetting.value?.let(Uri::parse)?.takeIf(archive::granted)?.let { tree ->
             archiveLock.withLock { mergeArchive(archive.scan(tree), tree) }
+            val cleanup = synchronized(this@OfflineStore) { startupArchived.toList().also { startupArchived.clear() } }
+            for (id in cleanup) lock(id).withLock {
+                val verified = entry(id)
+                if (verified?.shared != null && verified.status == OfflineStatus.COMPLETE) folder(id).deleteRecursively()
+            }
         }
         for (row in state.value) {
             when (row.status) {
