@@ -11,6 +11,72 @@ import kotlin.coroutines.coroutineContext
 class RecommendationEngine(private val extractor: VideoExtractor,
                            private val diagnostics: DiagnosticStore,
                            private val clock: () -> Long = System::currentTimeMillis) {
+    private data class PersonalSource(val source: CandidateSource, val key: String)
+    private var personalCursor: PersonalSource? = null
+    private var personalRotation = 0
+
+    /** Home has only interest-derived sources; public discovery is a separate route. */
+    suspend fun personalizedHome(continuation: String?, library: LibrarySnapshot,
+                                 settings: RecommendationSettings): VideoPage {
+        val now = clock()
+        val profile = withContext(Dispatchers.Default) { buildProfile(library, settings, now) }
+        if (!settings.enabled || !profile.hasSignals) {
+            personalCursor = null
+            return VideoPage(emptyList(), null)
+        }
+        val personalSettings = settings.copy(exploration = 0)
+        suspend fun fetch(source: PersonalSource, token: String? = null): VideoPage = when (source.source) {
+            CandidateSource.RELATED -> extractor.related(source.key, token)
+            CandidateSource.SUBSCRIPTION -> extractor.channelUploads(source.key, token)
+            CandidateSource.TOPIC -> extractor.search(source.key, token)
+            else -> error("Non-personalized source in Home")
+        }
+        if (continuation != null) {
+            val source = personalCursor ?: return VideoPage(emptyList(), null)
+            val page = fetch(source, continuation)
+            return withContext(Dispatchers.Default) {
+                VideoPage(HomeRanker.rank(page.items.map { Candidate(it, source.source) }, profile, personalSettings, now),
+                    page.continuation)
+            }
+        }
+        val rotation = personalRotation++
+        fun pick(items: List<String>, type: CandidateSource): PersonalSource? =
+            items.takeIf { it.isNotEmpty() }?.let { PersonalSource(type, it[Math.floorMod(rotation, it.size)]) }
+        val sources = listOfNotNull(pick(profile.seeds, CandidateSource.RELATED),
+            pick(profile.subscriptions, CandidateSource.SUBSCRIPTION), pick(profile.queries, CandidateSource.TOPIC))
+        val candidates = mutableListOf<Candidate>()
+        var nextSource: PersonalSource? = null
+        var nextToken: String? = null
+        var lastFailure: Exception? = null
+        for (source in sources) {
+            try {
+                val page = fetch(source)
+                coroutineContext.ensureActive()
+                candidates += page.items.filter(settings::allows).take(source.source.quota).map { Candidate(it, source.source) }
+                if (nextToken == null && page.continuation != null) {
+                    nextToken = page.continuation
+                    nextSource = source
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                coroutineContext.ensureActive()
+                lastFailure = failure
+                val kind = (failure as? ExtractionFailure)?.kind
+                diagnostics.report(when (kind) {
+                    FailureKind.NETWORK -> ErrorCode.NETWORK
+                    FailureKind.RATE_LIMITED -> ErrorCode.RATE_LIMITED
+                    else -> ErrorCode.EXTRACTION
+                }, Operation.RECOMMENDATION_FEED)
+                if (kind == FailureKind.NETWORK || kind == FailureKind.RATE_LIMITED) break
+            }
+        }
+        if (candidates.isEmpty() && lastFailure != null) throw lastFailure
+        val ranked = withContext(Dispatchers.Default) { HomeRanker.rank(candidates, profile, personalSettings, now) }
+        coroutineContext.ensureActive()
+        personalCursor = nextSource
+        return VideoPage(ranked, nextToken)
+    }
+
     private var generation = 0
     private var previousHomeIds = emptySet<String>()
     suspend fun home(query: String, explore: String, continuation: String?, library: LibrarySnapshot,
