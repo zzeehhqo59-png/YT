@@ -34,7 +34,7 @@ import kotlinx.coroutines.delay
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
-                 open: (VideoSummary, Boolean) -> Unit, prefetch: (String) -> Unit,
+                 open: (VideoSummary, Boolean) -> Unit, prefetch: (List<String>) -> Unit,
                  toggle: () -> Unit, more: () -> Unit, refresh: () -> Unit,
                  onNoClip: () -> Unit,
                  onChannel: (String) -> Unit, onSettings: () -> Unit = {}, onDescription: () -> Unit = {}, onComments: () -> Unit = {}, initialVideoId: String? = null,
@@ -66,14 +66,16 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
         previousPage = index
         previousId = current?.id
     }
-    LaunchedEffect(current?.id, playback.phase, playback.activeId) {
-        if (current != null && playback.activeId == current.id && playback.phase == WatchPhase.READY &&
-            index >= items.lastIndex - 1 && !feed.exhausted && !feed.limited && feed.error == null && !feed.loading) more()
+    LaunchedEffect(current?.id, items.size, feed.loading, feed.exhausted, feed.limited, feed.error) {
+        if (current != null && index >= items.lastIndex - 5 && !feed.exhausted && !feed.limited && feed.error == null && !feed.loading) {
+            delay(250)
+            more()
+        }
     }
-    val next = items.getOrNull(index + 1)
-    LaunchedEffect(current?.id, next?.id, playback.activeId, playback.phase, playback.playing) {
+    val next = items.drop(index + 1).take(3).map { it.id }
+    LaunchedEffect(current?.id, next, playback.activeId, playback.phase, playback.playing) {
         if (current?.id == playback.activeId && playback.phase == WatchPhase.READY && playback.playing)
-            next?.let { prefetch(it.id) }
+            prefetch(next)
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { i -> items[i].id }) { page ->
@@ -121,11 +123,11 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AsyncImage(model = video.thumbnailUrl, contentDescription = null,
             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        if (active) {
+        if (active && playback.phase != WatchPhase.RESOLVING && playback.phase != WatchPhase.FAILED) {
             AndroidView(factory = { context ->
                 PlayerView(context).apply {
                     useController = false
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     subtitleView?.setBottomPaddingFraction(.22f)
                     this.player = player
                 }
@@ -155,7 +157,7 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                 Icon(painterResource(WatchR.drawable.watch_comments), contentDescription = stringResource(WatchR.string.comments_title), tint = Color.White)
             }
         }
-        if (active && playback.phase in setOf(WatchPhase.RESOLVING, WatchPhase.PREPARING))
+        if (active && playback.phase == WatchPhase.RESOLVING)
             CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         if (ready && !playback.playRequested) FilledTonalButton(onClick = toggle, modifier = Modifier.align(Alignment.Center)) {
             Text(stringResource(R.string.shorts_play))
