@@ -31,13 +31,15 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
     private val seenChannels = linkedSetOf<String>()
     private val discovered = ArrayDeque<String>()
     private var cooldownUntil = 0L
-    private var policy: Pair<Boolean, Long>? = null
+    private var policy: List<Any>? = null
+    private var retained = emptyList<VideoSummary>()
+    private var restoring: Job? = null
 
     init {
         viewModelScope.launch {
             recommendations.state.collect { settings ->
                 if (settings == null) return@collect
-                val next = settings.enabled to settings.resetAt
+                val next = settings.feedPolicy
                 if (policy != null && policy != next) {
                     reset()
                     if (active) more()
@@ -49,31 +51,48 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
     }
 
     fun activate(languageThai: Boolean) {
-        if (thai != languageThai) { thai = languageThai; reset() }
+        if (thai != languageThai) { thai = languageThai; reset(); active = false }
+        if (active) return
         active = true
-        if (mutable.value.items.isEmpty() && !mutable.value.loading) more()
+        if (retained.isEmpty()) { if (mutable.value.items.isEmpty()) more(); return }
+        val old = retained
+        retained = emptyList()
+        mutable.value = ShortsFeedState(loading = true)
+        restoring = viewModelScope.launch {
+            try {
+                val prefs = recommendations.state.filterNotNull().first()
+                val seen = recommendations.seenShortIds(old.map { it.id }, library.state.value)
+                ensureActive()
+                mutable.value = ShortsFeedState(old.filter { prefs.allows(it) && it.id !in seen })
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { mutable.value = ShortsFeedState(error = ErrorCode.SHORTS.id) }
+            finally { restoring = null }
+            if (active && mutable.value.items.size < 6) more()
+        }
     }
 
     fun deactivate() {
         active = false
-        job?.cancel()
-        job = null
-        mutable.update { it.copy(loading = false) }
+        job?.cancel(); job = null
+        restoring?.cancel(); restoring = null
+        if (mutable.value.items.isNotEmpty()) retained = mutable.value.items
+        mutable.value = ShortsFeedState()
     }
 
     fun refresh() { reset(); if (active) more() }
     fun trimMemory() { /* Keep the bounded feed and cursor while navigating or using a file picker. */ }
 
     private fun reset() {
-        job?.cancel()
-        job = null
+        job?.cancel(); job = null
+        restoring?.cancel(); restoring = null
+        retained = emptyList()
         cursors.clear(); seenChannels.clear(); discovered.clear()
         rotation = 0
         mutable.value = ShortsFeedState()
     }
 
     fun more() {
-        if (!active || job?.isActive == true || mutable.value.exhausted) return
+        if (!active || restoring?.isActive == true || job?.isActive == true || mutable.value.exhausted) return
         if (android.os.SystemClock.elapsedRealtime() < cooldownUntil) {
             mutable.update { it.copy(loading = false, limited = true, error = ErrorCode.RATE_LIMITED.id) }
             return
@@ -81,20 +100,23 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
         if (mutable.value.items.size >= MAX_ITEMS) { mutable.update { it.copy(exhausted = true) }; return }
         mutable.update { it.copy(loading = true, error = null, limited = false) }
         job = viewModelScope.launch {
+            val originalCount = mutable.value.items.size
             val candidates = linkedMapOf<String, VideoSummary>()
             var failure: Exception? = null
             try {
                 val prefs = recommendations.state.filterNotNull().first()
                 val local = library.state.first { it.loaded || it.error != null }
-                val excluded = recommendations.exposedShortIds().toMutableSet().apply { if (prefs.enabled) addAll(prefs.learnedVideos.keys) }
+                val excluded = mutableSetOf<String>()
                 val fixed = if (thai) listOf("shorts ไทย", "shorts ทำอาหาร", "shorts ท่องเที่ยว", "shorts สัตว์", "shorts เกม", "shorts วิทยาศาสตร์", "shorts ตลก", "shorts ดนตรี")
                     else listOf("shorts", "shorts cooking", "shorts travel", "shorts animals", "shorts gaming", "shorts science", "shorts comedy", "shorts music")
-                val personal = if (prefs.enabled && local.loaded) prefs.learnedSearches.entries.filter { it.value > prefs.resetAt }.sortedByDescending { it.value }
+                val personal = if (prefs.enabled && local.loaded) prefs.learnedSearches.entries.filter { it.value > prefs.resetAt && (it.value > prefs.shortTermResetAt || it.value <= prefs.shortTermResetAt - 14 * 86_400_000L) }.sortedByDescending { it.value }
                     .take(3).map { it.key.take(80) + " shorts" } else emptyList()
-                val queries = (fixed + personal).distinct()
+                val queries = if (prefs.exploration >= 70) fixed else (fixed + personal).distinct()
                 val turn = rotation++
-                val query = queries[Math.floorMod(turn, queries.size)]
-                fun collect(items: List<VideoSummary>) {
+                val usePersonal = personal.isNotEmpty() && Math.floorMod(turn * 37, 100) >= prefs.exploration
+                val query = if (usePersonal) personal[Math.floorMod(turn, personal.size)] else fixed[Math.floorMod(turn + (prefs.refreshAt % fixed.size).toInt(), fixed.size)]
+                suspend fun collect(items: List<VideoSummary>) {
+                    excluded.addAll(recommendations.seenShortIds(items.map { it.id }, local))
                     val seenIds = mutable.value.items.mapTo(hashSetOf()) { it.id }
                     val perChannel = candidates.values.groupingBy { it.channelName.trim().lowercase() }.eachCount().toMutableMap()
                     for (video in items) {
@@ -105,6 +127,19 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                         candidates[video.id] = video
                         perChannel[key] = (perChannel[key] ?: 0) + 1
                     }
+                }
+                suspend fun publish() {
+                    if (candidates.isEmpty()) return
+                    val latest = recommendations.state.value ?: prefs
+                    val existing = mutable.value.items.filter(latest::allows)
+                    val seen = recommendations.seenShortIds(candidates.keys, local)
+                    val ranked = withContext(Dispatchers.Default) {
+                        ShortsRanker.rank(candidates.values.filterNot { it.id in seen || it.id in excluded },
+                            local, latest, System.currentTimeMillis(), existing, excluded = seen + excluded)
+                    }
+                    ensureActive()
+                    mutable.update { it.copy(items = (existing + ranked).distinctBy { v -> v.id }.take(MAX_ITEMS)) }
+                    candidates.clear()
                 }
                 fun discover(items: List<VideoSummary>) {
                     items.mapNotNull { channelId(it.channelUrl) }.distinct().forEach { id ->
@@ -125,11 +160,13 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     cursors[query] = page.continuation
                     collect(page.items)
                     discover(page.items)
+                    if (mutable.value.items.isEmpty()) publish()
                 }
                 // If the first source only returns previously seen clips, try distinct sources before declaring an empty page.
                 for (offset in 1..3) {
-                    if (!proceed || candidates.size >= 12 || offset >= queries.size) break
+                    if (!proceed || candidates.size + mutable.value.items.size >= 18 || offset >= queries.size) break
                     val alternate = queries[Math.floorMod(turn + offset, queries.size)]
+                    if (alternate == query) continue
                     proceed = request {
                         val page = extractor.search(alternate, cursors[alternate])
                         currentCoroutineContext().ensureActive()
@@ -141,7 +178,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val subscribed = if (prefs.enabled) local.subscriptions.filter { it.subscribedAt > prefs.resetAt }
                     .filter { prefs.allows(VideoSummary("", "", it.name, null, null, channelUrl = it.url)) }
                     .map { it.id }.filter { it !in seenChannels }.take(2) else emptyList()
-                val channels = (subscribed + discovered.take(4)).distinct().take(if (candidates.size >= 10) 1 else 3)
+                val channels = (subscribed + discovered.take(4)).distinct().take(if (mutable.value.items.isNotEmpty() || candidates.size >= 10) 1 else 3)
                 for (id in channels) {
                     if (!proceed || candidates.size >= 24) break
                     val previousFailure = failure
@@ -160,8 +197,9 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 while (cursors.size > 48) cursors.remove(cursors.keys.first())
                 val latest = recommendations.state.value ?: prefs
                 val existing = mutable.value.items.filter(latest::allows)
+                val seen = recommendations.seenShortIds(candidates.keys, local)
                 val ranked = withContext(Dispatchers.Default) {
-                    ShortsRanker.rank(candidates.values.filterNot { it.id in excluded }, library.state.value, latest, System.currentTimeMillis(), existing)
+                    ShortsRanker.rank(candidates.values.filterNot { it.id in excluded || it.id in seen }, library.state.value, latest, System.currentTimeMillis(), existing, excluded = seen + excluded)
                 }
                 currentCoroutineContext().ensureActive()
                 val merged = (existing + ranked).distinctBy { it.id }.take(MAX_ITEMS)
@@ -175,7 +213,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     else -> ErrorCode.SHORTS
                 }
                 if (kind == FailureKind.EXPIRED_PAGE) cursors.clear()
-                val error = if (failure != null && (merged.size == existing.size || limited))
+                val error = if ((failure != null && (merged.size == existing.size || limited)) || merged.size == originalCount)
                     diagnostics.report(code, Operation.SHORTS_FEED).code.id else null
                 mutable.value = ShortsFeedState(merged, error = error, limited = limited,
                     exhausted = merged.size >= MAX_ITEMS)
@@ -186,7 +224,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
         }
     }
 
-    private companion object { const val MAX_ITEMS = 120 }
+    private companion object { const val MAX_ITEMS = 300 }
 }
 
 internal fun channelId(url: String?): String? = runCatching {

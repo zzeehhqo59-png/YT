@@ -42,6 +42,19 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                      private val diagnostics: DiagnosticStore, private val library: LocalLibrary,
                      private val recommendations: RecommendationStore) : ViewModel() {
     private val controller = PlaybackController(context)
+    private val network = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
+    private fun wifi(): Boolean = runCatching {
+        network?.let { manager -> manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) } == true
+    }.getOrDefault(false)
+    private var lastWifi = wifi()
+    private var manualQuality = false
+    private var qualityPolicy = 0
+    private fun applyNetworkQuality() {
+        if (manualQuality || offlinePlan != null) return
+        qualityPolicy = mutableAdvanced.value.quality(shortMode, wifi())
+        preferredHeight = PlaybackPreferences.qualityHeight(qualityPolicy, shortMode, wifi())
+        mutable.update { it.copy(preferredHeight = if (qualityPolicy > 0) preferredHeight else null) }
+    }
     val player: Player get() = controller.player
     private val history = PlaybackHistoryTracker(library, player, recommendations)
     private val prefetch = ShortPrefetch(viewModelScope, extractor, diagnostics)
@@ -102,6 +115,10 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         advancedEdited = true
         mutableAdvanced.value = value
         advancedWrites.trySend(value)
+        if (videoId != null && !manualQuality && offlinePlan == null) {
+            applyNetworkQuality()
+            if (options.firstOrNull { it.id == mutable.value.selectedId }?.let(QualitySelector::adaptive) == true) controller.updateAdaptiveCap(preferredHeight)
+        }
         if (!mayPlay()) { pendingPlay = false; controller.pause() }
         prefetch.clear()
     }
@@ -239,9 +256,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         val saved = initialQuality.await()
         if (qualityLoaded) return
         qualityLoaded = true
-        preferredHeight = saved
         mutableDefaultQuality.value = saved
-        mutable.update { it.copy(preferredHeight = saved) }
     }
 
     fun setDefaultQuality(height: Int?) {
@@ -329,6 +344,15 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         viewModelScope.launch {
             while (isActive) {
                 delay(5_000)
+                val currentWifi = wifi()
+                if (currentWifi != lastWifi) {
+                    lastWifi = currentWifi
+                    prefetch.clear()
+                    if (videoId != null && !manualQuality && offlinePlan == null) {
+                        applyNetworkQuality()
+                        if (options.firstOrNull { it.id == mutable.value.selectedId }?.let(QualitySelector::adaptive) == true) controller.updateAdaptiveCap(preferredHeight)
+                    }
+                }
                 if (player.isPlaying && mutable.value.phase == WatchPhase.READY) {
                     history.save(mutable.value.video)
                     if (mutableAdvanced.value.prefetch && !shortMode && foreground && offlinePlan == null && player.duration > 0 &&
@@ -376,9 +400,22 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         startVideo(video.id, video)
     }
 
-    fun prefetchShort(id: String) {
-        if (mutableAdvanced.value.prefetch && shortMode && foreground && id != videoId && mutable.value.phase == WatchPhase.READY && player.isPlaying)
-            prefetch.schedule(id)
+    fun prefetchShort(ids: List<String>) {
+        val onWifi = wifi()
+        val mode = mutableAdvanced.value.preload(onWifi)
+        if (mode < 0 || !shortMode || !foreground || mutable.value.phase != WatchPhase.READY || !player.isPlaying) return
+        val height = PlaybackPreferences.qualityHeight(mutableAdvanced.value.quality(true, onWifi), true, onWifi)
+        prefetch.scheduleWindow(ids.filter { it != videoId }, mode + 1, mode) { plan ->
+            if (foreground && shortMode && player.isPlaying && onWifi == wifi()) {
+                // The warm option must match the option used in resolve, including the original audio track.
+                val option = QualitySelector.choose(plan.options, height, preferAdaptive = false)
+                if (option != null) {
+                    val original = plan.audioTracks.firstOrNull { it.original }
+                    val actual = if (original != null && option.kind == SourceKind.MERGED) PlaybackOption(option.id, option.height, option.kind, option.videoUrl, original.url) else option
+                    controller.warmShort(actual)
+                }
+            }
+        }
     }
 
     fun clearPrefetch() { prefetch.clear() }
@@ -397,6 +434,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         shortMode = short != null
         player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
+        manualQuality = false
         speedEditedForVideo = false
         resumeAfterConfiguration = false
         offlinePlan = offline
@@ -482,9 +520,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun selectQuality(height: Int?) {
         if (audioMode || offlinePlan != null || (height != null && height !in 1..8640)) return
         if (!qualityLoaded || mutable.value.phase == WatchPhase.RESOLVING || options.isEmpty()) return
-        setDefaultQuality(height)
+        manualQuality = height != null
+        if (manualQuality) { preferredHeight = height; qualityPolicy = height ?: 0; mutable.update { it.copy(preferredHeight = height) } }
+        else applyNetworkQuality()
         adaptiveFallback = false
-        val option = QualitySelector.choose(playableOptions(), preferredHeight) ?: return
+        val option = QualitySelector.choose(playableOptions(), preferredHeight, preferAdaptive = !shortMode && !manualQuality && qualityPolicy <= 0) ?: return
         val previous = options.firstOrNull { it.id == mutable.value.selectedId }
         // For adaptive sources the same URL may need a different track cap.
         if (previous?.id == option.id && !QualitySelector.adaptive(option) && mutable.value.error == null) return
@@ -607,11 +647,12 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         pendingPlay = play
         resumePosition = position
         mutable.update { it.copy(phase = WatchPhase.RESOLVING, error = null, playing = false) }
-        controller.stop()
+        if (!shortMode || refresh) controller.stop()
         load = viewModelScope.launch {
             try {
                 loadAdvanced()
                 loadQuality()
+                applyNetworkQuality()
                 if (!languageLoaded) {
                     initialLanguages.await()
                     val defaults = initialCaptionDefaults.await()
@@ -655,7 +696,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     audioOnly = audioMode, audioOnlyAvailable = audioAvailable, audioOnlyUnavailable = missingAudio,
                     captionChoices = captions.map { LanguageChoice(it.id, it.label, automatic = it.automatic) },
                     selectedAudioId = selectedAudio?.id, selectedCaptionId = selectedCaption?.id, description = plan.description) }
-                val chosen = offlinePlan?.options?.firstOrNull() ?: QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback)
+                val chosen = offlinePlan?.options?.firstOrNull() ?: QualitySelector.choose(playableOptions(), preferredHeight, allowAdaptive = !adaptiveFallback, preferAdaptive = !shortMode && !manualQuality && qualityPolicy <= 0)
                     ?: QualitySelector.choose(playableOptions(), preferredHeight)
                 if (chosen == null) {
                     fail(WatchFailure.NO_STREAM, ErrorCode.NO_PLAYABLE_STREAM, operation)
@@ -688,7 +729,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             val caption = captions.firstOrNull { it.id == mutable.value.selectedCaptionId }
             controller.prepare(actual, position, mayPlay() && play, mutable.value.speed, preferredHeight, caption.takeUnless { audioMode },
                 preferredAudioLanguage, preferredCaptionLanguage, captionsEnabledForVideo && !audioMode,
-                summary = mutable.value.video, videoEnabled = videoEnabled())
+                summary = mutable.value.video, videoEnabled = videoEnabled(), shortCache = shortMode,
+                adaptiveCap = !manualQuality && qualityPolicy <= 0)
         } catch (failure: Exception) {
             if (!tryAdaptiveFallback(position, play)) fail(WatchFailure.PLAYBACK, ErrorCode.PLAYBACK, Operation.PLAY)
         }

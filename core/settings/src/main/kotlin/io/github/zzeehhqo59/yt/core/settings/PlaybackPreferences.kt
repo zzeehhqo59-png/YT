@@ -19,8 +19,19 @@ data class AdvancedPlaybackPreferences(
     val resumePlayback: Boolean = true,
     val prefetch: Boolean = true,
     val keepScreenOn: Boolean = true,
-    val controlsTimeoutSeconds: Int = 4
-)
+    val controlsTimeoutSeconds: Int = 4,
+    val videoWifi: Int = 0,
+    val videoMobile: Int = -2,
+    val shortsWifi: Int = 0,
+    val shortsMobile: Int = 0,
+    val shortsWifiPreload: Int = 1,
+    val shortsMobilePreload: Int = 1
+) {
+    fun quality(shorts: Boolean, wifi: Boolean): Int = if (shorts) {
+        if (wifi) shortsWifi else shortsMobile
+    } else if (wifi) videoWifi else videoMobile
+    fun preload(wifi: Boolean) = if (!prefetch) -1 else if (wifi) shortsWifiPreload else shortsMobilePreload
+}
 
 data class CaptionAppearance(val size: Int = 100, val color: Int = -1, val background: Int = 75, val opacity: Int = 100)
 data class CaptionDefaults(val enabled: Boolean = false, val language: String? = null)
@@ -36,19 +47,36 @@ class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticS
     private val prefetch = booleanPreferencesKey("prefetch_next")
     private val keepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val controlsTimeout = intPreferencesKey("controls_timeout_seconds")
+    private val videoWifi = intPreferencesKey("video_wifi_quality")
+    private val videoMobile = intPreferencesKey("video_mobile_quality")
+    private val shortsWifi = intPreferencesKey("shorts_wifi_quality")
+    private val shortsMobile = intPreferencesKey("shorts_mobile_quality")
+    private val shortsWifiPreload = intPreferencesKey("shorts_wifi_preload")
+    private val shortsMobilePreload = intPreferencesKey("shorts_mobile_preload")
     suspend fun readAdvanced(): AdvancedPlaybackPreferences = try {
         val p = store.data.first()
         AdvancedPlaybackPreferences(p[background] ?: true, p[autoPip] ?: false, p[autoplay] ?: false,
             p[defaultSpeed]?.let { it / 100f }?.takeIf { it in PLAYBACK_SPEEDS } ?: 1f,
             p[resumePlayback] ?: true, p[prefetch] ?: true, p[keepScreenOn] ?: true,
-            p[controlsTimeout]?.takeIf { it in CONTROL_TIMEOUTS } ?: 4)
+            p[controlsTimeout]?.takeIf { it in CONTROL_TIMEOUTS } ?: 4,
+            p[videoWifi]?.takeIf(::validQuality) ?: p[quality]?.takeIf(::validQuality) ?: 0,
+            p[videoMobile]?.takeIf(::validQuality) ?: p[quality]?.takeIf(::validQuality) ?: -2,
+            p[shortsWifi]?.takeIf(::validQuality) ?: p[quality]?.takeIf(::validQuality) ?: 0,
+            p[shortsMobile]?.takeIf(::validQuality) ?: p[quality]?.takeIf(::validQuality) ?: 0,
+            p[shortsWifiPreload]?.takeIf { it in 0..2 } ?: 1,
+            p[shortsMobilePreload]?.takeIf { it in 0..2 } ?: 1)
     } catch (_: IOException) {
         diagnostics.report(ErrorCode.SETTINGS_READ, Operation.READ_PLAYBACK_SETTINGS)
         AdvancedPlaybackPreferences()
     }
     suspend fun setAdvanced(value: AdvancedPlaybackPreferences) {
         require(value.defaultSpeed in PLAYBACK_SPEEDS && value.controlsTimeoutSeconds in CONTROL_TIMEOUTS)
+        require(listOf(value.videoWifi, value.videoMobile, value.shortsWifi, value.shortsMobile).all(::validQuality))
+        require(value.shortsWifiPreload in 0..2 && value.shortsMobilePreload in 0..2)
         store.edit { p ->
+            p[videoWifi] = value.videoWifi; p[videoMobile] = value.videoMobile
+            p[shortsWifi] = value.shortsWifi; p[shortsMobile] = value.shortsMobile
+            p[shortsWifiPreload] = value.shortsWifiPreload; p[shortsMobilePreload] = value.shortsMobilePreload
             p[background] = value.background; p[autoPip] = value.autoPip; p[autoplay] = value.autoplay
             p[defaultSpeed] = (value.defaultSpeed * 100).toInt()
             p[resumePlayback] = value.resumePlayback; p[prefetch] = value.prefetch
@@ -140,6 +168,14 @@ class PlaybackPreferences(context: Context, private val diagnostics: DiagnosticS
         val SEEK_INTERVALS = listOf(5, 10, 15, 20, 30, 60)
         val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         val CONTROL_TIMEOUTS = listOf(3, 4, 5, 8, 10, 0)
+        fun validQuality(value: Int) = value in -2..8640
+        /** Auto cap for Shorts; ordinary Auto is uncapped. Negative presets remain adaptive caps. */
+        fun qualityHeight(value: Int, shorts: Boolean, wifi: Boolean): Int? = when (value) {
+            0 -> if (shorts) if (wifi) 720 else 480 else null
+            -1 -> if (shorts) 1080 else 2160
+            -2 -> if (shorts) 360 else 480
+            else -> value.takeIf { it > 0 }
+        }
         val DEFAULT_QUALITIES = listOf(144, 240, 360, 480, 720, 1080, 1440, 2160)
     }
 

@@ -28,7 +28,15 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
     private val watch = stringSetPreferencesKey("watch_evidence")
     private val shorts = stringSetPreferencesKey("shorts_evidence")
     private val exposedShorts = stringSetPreferencesKey("shorts_exposed_v1")
-    private val sessionExposed = MutableStateFlow<Set<String>>(emptySet())
+    private val exposure = io.github.zzeehhqo59.yt.core.database.ShortExposureStore(context)
+    private val migratedExposure = booleanPreferencesKey("exposure_room_migrated")
+    private val exposureMutex = kotlinx.coroutines.sync.Mutex()
+    private val sessionExposed = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val avoidRepeat = booleanPreferencesKey("avoid_short_repeats")
+    private val repeatDays = intPreferencesKey("short_repeat_days")
+    private val exploration = intPreferencesKey("exploration_percent")
+    private val refreshAt = longPreferencesKey("refresh_feed_at")
+    private val shortTermReset = longPreferencesKey("short_term_reset_at")
     private val mutable = MutableStateFlow<RecommendationSettings?>(null)
     val state = mutable.asStateFlow()
     private val failure = MutableStateFlow(false)
@@ -51,7 +59,9 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
             }.collect { p ->
                 mutable.value = RecommendationSettings(p[enabled] ?: true, p[reset] ?: 0,
                     p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()), decodeShorts(p[shorts].orEmpty()),
-                    LearningCodec.decodeVideos(p[learned].orEmpty()), LearningCodec.decodeSearches(p[queries].orEmpty()), p[migrated] == true)
+                    LearningCodec.decodeVideos(p[learned].orEmpty()), LearningCodec.decodeSearches(p[queries].orEmpty()), p[migrated] == true,
+                    p[avoidRepeat] ?: true, p[repeatDays]?.takeIf { it in listOf(0, 7, 30, 90, 365) } ?: 0,
+                    (p[exploration] ?: 35).coerceIn(0, 100), p[refreshAt] ?: 0L, p[shortTermReset] ?: 0L)
             }
         }
         scope.launch {
@@ -79,6 +89,25 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                 // Keep prior learning; events while disabled are not recorded.
             }
         }
+    }
+    fun setAvoidRepeat(value: Boolean) = submit { data.edit { it[avoidRepeat] = value } }
+    fun setRepeatDays(value: Int) = submit {
+        require(value in listOf(0, 7, 30, 90, 365))
+        data.edit { it[repeatDays] = value }
+    }
+    fun setExploration(value: Int) = submit { data.edit { it[exploration] = value.coerceIn(0, 100) } }
+    fun refreshRecommendations() = submit { data.edit { it[refreshAt] = System.currentTimeMillis() } }
+    fun resetShortTerm() = submit { data.edit {
+        it[shortTermReset] = System.currentTimeMillis()
+        it[refreshAt] = System.currentTimeMillis()
+    } }
+    fun clearShortExposure() = submit {
+        exposureMutex.lock()
+        try {
+            exposure.clear()
+            sessionExposed.value = emptyMap()
+            data.edit { it.remove(exposedShorts); it[migratedExposure] = true; it[refreshAt] = System.currentTimeMillis() }
+        } finally { exposureMutex.unlock() }
     }
     fun clearHiddenVideos() = submit { data.edit { it.remove(hidden) } }
     fun clearBlockedChannels() = submit { data.edit { it.remove(blocked) } }
@@ -148,31 +177,53 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
         }
     }
 
-    /** Exposure tracking is independent of personalization. Persist recent settled clips. */
-    fun markShortExposed(id: String) {
-        if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
-        sessionExposed.update { (it + id).takeLastIds(4000) }
-        val at = System.currentTimeMillis()
-        submit {
-            data.edit { p ->
-                val rows = p[exposedShorts].orEmpty().mapNotNull { row ->
-                    val key = row.substringBefore('|')
-                    val time = row.substringAfter('|', "").toLongOrNull()
-                    if (key.matches(Regex("[A-Za-z0-9_-]{11}")) && time != null) key to time else null
-                }.toMap().toMutableMap()
-                rows[id] = at
-                p[exposedShorts] = rows.entries.sortedByDescending { it.value }.take(4000)
-                    .map { "${it.key}|${it.value}" }.toSet()
+    private suspend fun migrateExposure(snapshot: LibrarySnapshot? = null) {
+        exposureMutex.lock()
+        try {
+            val p = data.data.first()
+            if (p[migratedExposure] == true) return
+            val rows = p[exposedShorts].orEmpty().mapNotNull { row ->
+                val id = row.substringBefore('|')
+                val at = row.substringAfter('|', "").toLongOrNull()
+                if (id.matches(Regex("[A-Za-z0-9_-]{11}")) && at != null && at > 0) id to at else null
+            }.toMap().toMutableMap()
+            snapshot?.history?.filter { it.video.summary().isShort }?.forEach { row ->
+                rows[row.video.id] = maxOf(rows[row.video.id] ?: 0, row.watchedAt)
             }
+            mutable.value?.learnedVideos?.values?.filter { it.video.isShort }?.forEach { row ->
+                rows[row.video.id] = maxOf(rows[row.video.id] ?: 0, row.at)
+            }
+            exposure.migrate(rows)
+            data.edit { it[migratedExposure] = true; it.remove(exposedShorts) }
+        } finally { exposureMutex.unlock() }
+    }
+
+    /** Only settled clips are marked, even with history and personalization disabled. */
+    fun markShortExposed(id: String) {
+        if (!id.matches(Regex("[A-Za-z0-9_-]{11}")) || mutable.value?.avoidRepeat == false) return
+        val at = System.currentTimeMillis()
+        sessionExposed.update { (it + (id to at)).entries.sortedByDescending { e -> e.value }.take(500).associate { e -> e.key to e.value } }
+        submit {
+            migrateExposure()
+            exposureMutex.lock()
+            try { exposure.mark(id, at) } finally { exposureMutex.unlock() }
         }
     }
 
-    suspend fun exposedShortIds(): Set<String> {
-        val persisted = try { data.data.first()[exposedShorts].orEmpty() }
-            catch (_: IOException) { emptySet() }
-        return persisted.mapTo(hashSetOf()) { it.substringBefore('|') } + sessionExposed.value
+    suspend fun seenShortIds(ids: Collection<String>, snapshot: LibrarySnapshot? = null): Set<String> {
+        val prefs = mutable.value ?: return emptySet()
+        if (!prefs.avoidRepeat || ids.isEmpty()) return emptySet()
+        val cutoff = if (prefs.repeatDays == 0) 0L else System.currentTimeMillis() - prefs.repeatDays * 86_400_000L
+        val session = sessionExposed.value.filterValues { it >= cutoff }.keys.intersect(ids.toSet())
+        return try {
+            migrateExposure(snapshot)
+            exposure.seen(ids, cutoff) + session
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) {
+            diagnostics.report(ErrorCode.RECOMMENDATION, Operation.RECOMMENDATION_READ)
+            session
+        }
     }
-    private fun Set<String>.takeLastIds(limit: Int) = toList().takeLast(limit).toSet()
 
     /** Small bounded per-video evidence; no stream URLs, no upload. */
     fun recordWatch(id: String, deltaMs: Long, durationMs: Long, at: Long) {

@@ -12,10 +12,10 @@ object QualitySelector {
      * Manual preference is independent of temporary fallbacks and stream IDs.
      */
     fun choose(options: List<PlaybackOption>, requestedHeight: Int? = null,
-               allowAdaptive: Boolean = true): PlaybackOption? {
+               allowAdaptive: Boolean = true, preferAdaptive: Boolean = false): PlaybackOption? {
         val manifest = if (allowAdaptive) options.firstOrNull { it.kind == SourceKind.DASH }
             ?: options.firstOrNull { it.kind == SourceKind.HLS } else null
-        if (requestedHeight == null && manifest != null) return manifest
+        if ((requestedHeight == null || preferAdaptive) && manifest != null) return manifest
         val fixed = options.filter { !adaptive(it) && it.height != null }
         if (requestedHeight != null) {
             fixed.firstOrNull { it.height == requestedHeight }?.let { return it }

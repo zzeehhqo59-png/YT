@@ -19,4 +19,5 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.coroutines.core)
     implementation(project(":core:diagnostics"))
+    testImplementation(libs.junit)
 }

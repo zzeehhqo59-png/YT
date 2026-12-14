@@ -9,10 +9,8 @@ import kotlin.math.pow
 /** Local ranking, never claims to reproduce the service's private ranking. */
 object ShortsRanker {
     fun rank(candidates: List<VideoSummary>, library: LibrarySnapshot,
-             settings: RecommendationSettings, now: Long, previous: List<VideoSummary> = emptyList()): List<VideoSummary> {
-        val seen = previous.mapTo(hashSetOf()) { it.id }.apply {
-            if (settings.enabled) addAll(settings.learnedVideos.keys)
-        }
+             settings: RecommendationSettings, now: Long, previous: List<VideoSummary> = emptyList(), excluded: Set<String> = emptySet()): List<VideoSummary> {
+        val seen = previous.mapTo(hashSetOf()) { it.id }.apply { addAll(excluded) }
         val valid = candidates.filter { it.isShort && settings.allows(it) && it.id !in seen }.distinctBy { it.id }
         if (!settings.enabled) return diversify(valid, previous)
         val profile = buildProfile(library, settings, now)
@@ -20,12 +18,14 @@ object ShortsRanker {
         settings.learnedVideos.values.asSequence().take(500).forEach { row ->
             val evidence = settings.shorts[row.video.id]?.takeIf { it.at > settings.resetAt && it.at <= now }
                 ?: return@forEach
-            val weight = RecommendationFormula.decay(1.0, evidence.at, now)
+            val recentFactor = if (evidence.at <= settings.shortTermResetAt && evidence.at > settings.shortTermResetAt - 14 * 86_400_000L) .15 else 1.0
+            val weight = RecommendationFormula.decay(recentFactor, evidence.at, now)
             row.video.channelKeys().forEach { key ->
                 val previous = shortChannels[key] ?: (0.0 to 0.0)
                 shortChannels[key] = previous.first + evidence.chosen * weight to previous.second + evidence.skipped * weight
             }
         }
+        val explore = settings.exploration / 100.0
         val scored = valid.map { v ->
             val keys = v.channelKeys()
             fun best(map: Map<String, Double>) = keys.mapNotNull { map[it] }.maxByOrNull { abs(it) } ?: 0.0
@@ -42,7 +42,9 @@ object ShortsRanker {
             val score = .20 * affinity(topic) + .15 * affinity(best(profile.satisfaction)) +
                 .30 * affinity(best(profile.watchRatio) * 8) + .05 * affinity(best(profile.channels)) +
                 .05 * freshness + .05 * 50 + .05 * popularity + .15 * choice - penalty - skipPenalty
-            v to score
+            val unfamiliar = if (keys.none { (profile.channels[it] ?: 0.0) > 0.0 }) 80.0 else 30.0
+            val novelty = .55 * unfamiliar + .30 * freshness + .15 * popularity
+            v to (score * (1 - explore) + novelty * explore - penalty * explore)
         }.sortedWith(compareByDescending<Pair<VideoSummary, Double>> { it.second }.thenBy { it.first.id }).toMutableList()
         return diversify(scored.map { it.first }, previous)
     }

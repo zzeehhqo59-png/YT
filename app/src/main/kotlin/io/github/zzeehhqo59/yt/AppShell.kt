@@ -478,6 +478,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             "content" -> if (thai) "เนื้อหาและการแสดงผล" else "Content preferences"
                             "playback" -> if (thai) "การเล่นวิดีโอและเสียง" else "Playback and audio"
                             "quality" -> if (thai) "คุณภาพวิดีโอและข้อมูล" else "Quality and data"
+                            "shorts_settings" -> if (thai) "Shorts" else "Shorts"
                             "gestures" -> if (thai) "ท่าทางและการควบคุม" else "Gestures and controls"
                             "privacy" -> if (thai) "ประวัติและความเป็นส่วนตัว" else "History and privacy"
                             "downloads" -> if (thai) "ดาวน์โหลด" else "Downloads"
@@ -521,8 +522,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             SettingsGroup("privacy", if (thai) "ประวัติและความเป็นส่วนตัว" else "History and privacy",
                                 keywords = "history privacy pause delete watch search resume ประวัติ ค้นหา รับชม หยุดบันทึก ล้าง",
                                 summary = if (thai) "การบันทึกและล้างประวัติ" else "Save or clear watch and search history") { HistoryPrivacyControls(library) }
-                            SettingsGroup("recommendations", stringResource(R.string.rec_title), keywords = "learning recommendations hidden blocked reset เรียนรู้ แนะนำ ซ่อน บล็อก รีเซ็ต",
-                                summary = if (thai) "การเรียนรู้ คลิปที่ซ่อน และช่องที่บล็อก" else "Learning, hidden videos, blocked channels") { RecommendationControls(recommendations) }
+                            SettingsGroup("recommendations", stringResource(R.string.rec_title), keywords = "learning recommendations hidden blocked reset explore diversity refresh เรียนรู้ แนะนำ ซ่อน บล็อก รีเซ็ต สำรวจ ความหลากหลาย เปลี่ยนฟีด",
+                                summary = if (thai) "การเรียนรู้ คลิปที่ซ่อน และช่องที่บล็อก" else "Learning, hidden videos, blocked channels") { RecommendationControls(recommendations); DiscoverySettings(recommendations) }
                             SettingsSection(if (thai) "วิดีโอและเสียง" else "Video and audio")
                             SettingsGroup("playback", if (thai) "การเล่นวิดีโอและเสียง" else "Playback and audio",
                                 keywords = "background pip autoplay speed resume screen audio เล่นเบื้องหลัง ปิดหน้าจอ หน้าต่างลอย ความเร็ว เล่นต่อ เสียง คืนค่า",
@@ -534,6 +535,11 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             SettingsGroup("quality", if (thai) "คุณภาพวิดีโอและข้อมูล" else "Quality and data",
                                 keywords = "quality resolution data prefetch shorts 4k 1080p ความละเอียด คุณภาพ เน็ต เตรียมคลิป ประหยัดข้อมูล",
                                 summary = if (thai) "ความละเอียดเริ่มต้นและเตรียมคลิปล่วงหน้า" else "Default resolution and prefetch") { QualityAndDataControls(watch) }
+                            SettingsGroup("shorts_settings", "Shorts", keywords = "shorts preload repeat speed ช็อต คลิปสั้น เร็ว โหลดล่วงหน้า คลิปซ้ำ",
+                                summary = if (thai) "ประสิทธิภาพ การโหลดล่วงหน้า ป้องกันคลิปซ้ำ" else "Performance, preload, repeat prevention") {
+                                ShortsPerformanceControls(watch)
+                                ShortsRepeatSettings(recommendations)
+                            }
                             SettingsGroup("gestures", if (thai) "ท่าทางและการควบคุม" else "Gestures and controls",
                                 keywords = "seek double tap timeout แตะสองครั้ง ข้ามเวลา ซ่อนปุ่ม",
                                 summary = if (thai) "แตะสองครั้ง ระยะเวลาซ่อนปุ่ม" else "Double tap, controls timeout") {

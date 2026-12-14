@@ -30,15 +30,21 @@ class ShortsRankerTest {
         assertEquals(setOf("b","c","d"), ranked.map { it.id }.toSet())
         assertNotEquals("one", ranked.first().channelName)
     }
-    @Test fun learnedShortsStayExcludedWhenVisibleHistoryIsDeleted() {
+    @Test fun independentExposureIdsStayExcludedWhenVisibleHistoryIsDeleted() {
         val watched = VideoSummary("aaaaaaaaaaa", "Watched", "one", null, 60, isShort = true)
         val fresh = watched.copy(id = "bbbbbbbbbbb", channelName = "two")
         val row = io.github.zzeehhqo59.yt.core.database.HistoryRow(
             io.github.zzeehhqo59.yt.core.database.StoredVideo.from(watched), 2000L, 60000L, 1000L, false)
         val library = LibrarySnapshot(loaded = true, history = listOf(row))
         val settings = RecommendationSettings(learnedVideos = mapOf(watched.id to LearnedVideo(watched, 1000L)))
-        assertEquals(listOf(fresh), ShortsRanker.rank(listOf(watched, fresh), library, settings, 3000L))
-        assertEquals(listOf(fresh), ShortsRanker.rank(listOf(watched, fresh), library.copy(history = emptyList()), settings, 3000L))
+        assertEquals(listOf(fresh), ShortsRanker.rank(listOf(watched, fresh), library, settings, 3000L, excluded = setOf(watched.id)))
+        assertEquals(listOf(fresh), ShortsRanker.rank(listOf(watched, fresh), library.copy(history = emptyList()), settings, 3000L, excluded = setOf(watched.id)))
+    }
+    @Test fun clearingExposureAllowsPreviouslyLearnedClipAgain() {
+        val a = VideoSummary("aaaaaaaaaaa", "Old", "one", null, 60, isShort = true)
+        val settings = RecommendationSettings(learnedVideos = mapOf(a.id to LearnedVideo(a, 1000L)))
+        assertEquals(listOf(a), ShortsRanker.rank(listOf(a), LibrarySnapshot(), settings, 3000L))
+        assertTrue(ShortsRanker.rank(listOf(a), LibrarySnapshot(), settings, 3000L, excluded = setOf(a.id)).isEmpty())
     }
     @Test fun singleChannelInventoryStillReturnsVideos() {
         val a = VideoSummary("a", "A", "one", null, 60, isShort = true)
