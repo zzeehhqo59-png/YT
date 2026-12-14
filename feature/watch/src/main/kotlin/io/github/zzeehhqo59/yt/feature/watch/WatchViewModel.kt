@@ -66,6 +66,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var videoId: String? = null
     private var offlinePlan: io.github.zzeehhqo59.yt.core.model.PlaybackPlan? = null
     private val playQueue = PlaybackQueue()
+    private val offlineQueueOptions = mutableMapOf<String, PlaybackOption>()
     private val mutableQueue = MutableStateFlow<List<VideoSummary>>(emptyList())
     val queue = mutableQueue.asStateFlow()
     private val mutableAdvanced = MutableStateFlow(AdvancedPlaybackPreferences())
@@ -83,7 +84,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private fun mayPlay() = PlaybackPolicy.mayPlay(foreground, pip, mutableAdvanced.value.background, shortMode)
     private fun videoEnabled() = PlaybackPolicy.videoEnabled(foreground, pip, audioMode)
     private fun publishQueue() { mutableQueue.value = playQueue.items }
-    private fun clearQueue() { playQueue.clear(); publishQueue(); prefetch.clear() }
+    private fun clearQueue() { playQueue.clear(); offlineQueueOptions.clear(); publishQueue(); prefetch.clear() }
     fun upcoming(): VideoSummary? = playQueue.items.firstOrNull()
         ?: if (mutableAdvanced.value.autoplay && offlinePlan == null && !shortMode)
             playQueue.suggested(mutable.value.related, videoId) { recommendations.state.value?.allows(it) != false }
@@ -94,21 +95,33 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         if (videoId == null) { open(video.id); return }
         if (playQueue.add(video, videoId, next)) { publishQueue(); prefetch.clear() }
     }
-    fun removeFromQueue(id: String) { playQueue.remove(id); publishQueue(); prefetch.clear() }
+    fun removeFromQueue(id: String) { playQueue.remove(id); offlineQueueOptions.remove(id); publishQueue(); prefetch.clear() }
     fun moveInQueue(id: String, delta: Int) { playQueue.move(id, delta); publishQueue(); prefetch.clear() }
-    fun clearUpcoming() { playQueue.items.forEach { playQueue.remove(it.id) }; publishQueue(); prefetch.clear() }
+    fun clearUpcoming() { playQueue.items.forEach { playQueue.remove(it.id) }; offlineQueueOptions.clear(); publishQueue(); prefetch.clear() }
     fun playQueued(id: String) {
         val video = playQueue.take(id) ?: return
         publishQueue()
-        prefetch.retain(video.id)
-        startVideo(video.id, null, restore = false, keepAudioMode = true)
+        val offlineOption = offlineQueueOptions.remove(video.id)
+        if (offlineOption != null) {
+            prefetch.clear()
+            startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(offlineOption)), restore = false)
+        } else {
+            prefetch.retain(video.id)
+            startVideo(video.id, null, restore = false, keepAudioMode = true)
+        }
     }
     fun next() {
         if (shortMode || videoId == null) return
         val video = playQueue.pop() ?: upcoming() ?: return
         publishQueue()
-        prefetch.retain(video.id)
-        startVideo(video.id, null, restore = false, keepAudioMode = true)
+        val offlineOption = offlineQueueOptions.remove(video.id)
+        if (offlineOption != null) {
+            prefetch.clear()
+            startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(offlineOption)), restore = false)
+        } else {
+            prefetch.retain(video.id)
+            startVideo(video.id, null, restore = false, keepAudioMode = true)
+        }
     }
     fun setAdvanced(value: AdvancedPlaybackPreferences) {
         if (value.defaultSpeed !in PlaybackPreferences.PLAYBACK_SPEEDS || value.controlsTimeoutSeconds !in PlaybackPreferences.CONTROL_TIMEOUTS) return
@@ -374,6 +387,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun playAll(videos: List<io.github.zzeehhqo59.yt.core.model.VideoSummary>) {
         val items = videos.distinctBy { it.id }.take(500)
         if (items.isEmpty()) return
+        offlineQueueOptions.clear()
         playQueue.replace(items.drop(1))
         publishQueue()
         prefetch.clear()
@@ -381,9 +395,25 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun openOffline(video: io.github.zzeehhqo59.yt.core.model.VideoSummary, option: PlaybackOption) {
-        require(option.videoUrl.startsWith("file:") && (option.audioUrl?.startsWith("file:") != false))
+        require(localOfflineOption(option))
         clearQueue()
         startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(option)))
+    }
+
+    private fun localOfflineOption(option: PlaybackOption): Boolean {
+        fun allowed(url: String) = url.startsWith("file:") || url.startsWith("content://com.android.externalstorage.documents/")
+        return allowed(option.videoUrl) && option.audioUrl?.let(::allowed) != false
+    }
+
+    fun playAllOffline(videos: List<Pair<VideoSummary, PlaybackOption>>) {
+        val items = videos.filter { localOfflineOption(it.second) }.distinctBy { it.first.id }.take(500)
+        if (items.isEmpty()) return
+        clearQueue()
+        playQueue.replace(items.drop(1).map { it.first })
+        items.drop(1).forEach { offlineQueueOptions[it.first.id] = it.second }
+        publishQueue()
+        val (first, option) = items.first()
+        startVideo(first.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(first, listOf(option)), restore = false)
     }
 
     fun openShort(video: io.github.zzeehhqo59.yt.core.model.VideoSummary, deliberateSwipe: Boolean) {

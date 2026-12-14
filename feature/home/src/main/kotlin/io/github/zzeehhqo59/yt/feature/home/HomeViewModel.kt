@@ -7,9 +7,6 @@ import io.github.zzeehhqo59.yt.core.diagnostics.*
 import io.github.zzeehhqo59.yt.engine.extractor_api.VideoExtractor
 import io.github.zzeehhqo59.yt.engine.recommendation.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -22,32 +19,21 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     private var selected: Pair<BrowseTopic, Boolean>? = null
     private var activeKey: String? = null
     private var policy: List<Any>? = null
-    private val discoveryQueries = mutableMapOf<String, String>()
-    private var turn = (System.currentTimeMillis() / 60_000L % 8).toInt()
+    private var exploreQuery: String? = null
+    private var exploreTurn = (System.currentTimeMillis() / 60_000L % 8).toInt()
     private val feed = FeedController(viewModelScope, diagnostics, Operation.HOME_FEED, disk,
-        persist = { !it.startsWith(PERSONAL) },
-        diskReadKey = { key -> if (key.startsWith(PERSONAL)) BrowseTopic.DISCOVER.query(key.endsWith(":th")) else key }) { key, token ->
-        val preferences = recommendations.state.value ?: RecommendationSettings(enabled = false)
-        if (key.startsWith(PERSONAL)) {
-            val thai = key.endsWith(":th")
+        freshOnly = true) { key, token ->
+        val prefs = recommendations.state.value ?: RecommendationSettings(enabled = false)
+        val topic = BrowseTopic.valueOf(key.substringBefore(':'))
+        val thai = key.endsWith(":th")
+        if (topic == BrowseTopic.HOME) engine.personalizedHome(token, library.state.value, prefs)
+        else if (topic == BrowseTopic.DISCOVER) {
             val choices = if (thai) listOf("คลิปใหม่วันนี้", "เทคโนโลยี วิทยาศาสตร์", "เที่ยวไทย อาหาร", "เกม ดนตรี", "สารคดี เรื่องน่ารู้", "ข่าวบันเทิง", "สัตว์ ธรรมชาติ", "งานอดิเรก ไลฟ์สไตล์")
                 else listOf("new videos today", "science technology", "travel food", "gaming music", "documentary discoveries", "entertainment", "animals nature", "hobbies lifestyle")
-            val query = if (token == null) choices[Math.floorMod(turn++, choices.size)].also { discoveryQueries[key] = it }
-                else discoveryQueries[key] ?: BrowseTopic.DISCOVER.query(thai)
-            engine.home(query, BrowseTopic.TRAVEL.query(thai), token,
-                library.state.value, preferences) { publicPage ->
-                // Cache only the anonymous discovery snapshot, never the personalized ordering.
-                try {
-                    withContext(Dispatchers.IO) {
-                        synchronized(disk) {
-                            ensureActive()
-                            disk.write(BrowseTopic.DISCOVER.query(thai), publicPage.items)
-                        }
-                    }
-                } catch (cancel: CancellationException) { throw cancel }
-                catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
-            }
-        } else extractor.search(key, token)
+            val query = if (token == null) choices[Math.floorMod(exploreTurn++, choices.size)].also { exploreQuery = it }
+                else requireNotNull(exploreQuery)
+            extractor.search(query, token)
+        } else extractor.search(topic.query(thai), token)
     }
     private val mutableClear = MutableStateFlow(FeedCacheClearState.IDLE)
     val cacheClear = mutableClear.asStateFlow()
@@ -60,7 +46,13 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
 
     init {
         viewModelScope.launch {
-            combine(recommendations.state.map { it?.let { p -> listOf(p.enabled, p.resetAt, p.exploration, p.refreshAt, p.shortTermResetAt) } }.distinctUntilChanged(),
+            // Purge old legacy feed snapshots; never read or write them in fresh-only mode.
+            try { feed.clearStored() }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
+        }
+        viewModelScope.launch {
+            combine(recommendations.state.map { it?.let { p -> listOf(p.enabled, p.resetAt, p.refreshAt, p.shortTermResetAt) } }.distinctUntilChanged(),
                 library.state.map { it.loaded || it.error != null }.distinctUntilChanged()) { p, ready -> p to ready }
                 .collect { (next, ready) ->
                     if (next == null || !ready) return@collect
@@ -84,9 +76,8 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     private fun open(topic: BrowseTopic, thai: Boolean) {
         val p = recommendations.state.value ?: return
         if (!library.state.value.loaded && library.state.value.error == null) return
-        val key = if (topic == BrowseTopic.DISCOVER)
-            PERSONAL + p.resetAt + ":" + p.enabled + ":" + p.exploration + ":" + p.refreshAt + ":" + p.shortTermResetAt + if (thai) ":th" else ":en"
-        else topic.query(thai)
+        val effective = if (topic.name in p.hiddenFeedTopics) BrowseTopic.HOME else topic
+        val key = effective.name + if (thai) ":th" else ":en"
         activeKey = key
         feed.open(key)
     }
@@ -95,6 +86,12 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
         val before = activeKey
         selected?.let { open(it.first, it.second) }
         if (before != null && before == activeKey) feed.refresh()
+    }
+    fun deactivate() {
+        selected = null
+        activeKey = null
+        exploreQuery = null
+        feed.clear()
     }
     fun more() = feed.more()
     fun retry() = feed.retry()
@@ -120,5 +117,4 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
         }
     }
 
-    companion object { private const val PERSONAL = "yt-personal:" }
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 import io.github.zzeehhqo59.yt.designsystem.PlaylistCover
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,8 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
                                  queued: (Int) -> Unit) {
     val thai = LocalConfiguration.current.locales[0].language == "th"
     val wifi by store.wifiOnly.collectAsStateWithLifecycle()
+    val folder by store.recoveryFolder.collectAsStateWithLifecycle()
+    val protected = folder != null && store.hasRecoveryFolder()
     val scope = rememberCoroutineScope()
     val valid = remember(videos) { videos.distinctBy { it.id }.filterNot { it.membersOnly } }
     var choices by remember(videos) { mutableStateOf(emptyList<OfflineChoice>()) }
@@ -40,8 +43,9 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
     var busy by remember(videos) { mutableStateOf(false) }
     var error by remember(videos) { mutableStateOf(false) }
     var retry by remember(videos) { mutableIntStateOf(0) }
-    LaunchedEffect(videos, retry) {
+    LaunchedEffect(videos, retry, protected) {
         loading = true; error = false; selected = null
+        if (!protected) { choices = emptyList(); loading = false; return@LaunchedEffect }
         try {
             choices = when {
                 valid.isEmpty() -> emptyList()
@@ -61,12 +65,13 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (valid.size < videos.size) Text(if (thai) "ข้ามเนื้อหาที่มีข้อจำกัดการเข้าถึง" else "Restricted content excluded",
                     color = MaterialTheme.colorScheme.error)
+                if (!protected) Text(if (thai) "เลือกโฟลเดอร์กู้คืนใน การตั้งค่า > ดาวน์โหลด ก่อน เพื่อเก็บไฟล์ไว้หลังถอนแอป" else "Choose a recovery folder in Settings > Downloads first.")
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error) {
                     Text(if (thai) "ตรวจสอบคุณภาพไม่สำเร็จ" else "Could not check available quality", color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { retry++ }, enabled = !busy) { Text(if (thai) "ลองใหม่" else "Retry") }
                 }
-                if (!loading && !error && choices.isEmpty()) Text(if (thai) "ไม่พบสตรีมที่รองรับการดาวน์โหลด" else "No supported downloadable streams")
+                if (protected && !loading && !error && choices.isEmpty()) Text(if (thai) "ไม่พบสตรีมที่รองรับการดาวน์โหลด" else "No supported downloadable streams")
                 if (valid.size > 1) Text(if (thai) "เลือกความละเอียดสูงสุด แต่ละคลิปใช้คุณภาพที่มีจริงไม่เกินที่เลือก"
                     else "Maximum quality; each video uses an available resolution at or below the selection", style = MaterialTheme.typography.bodySmall)
                 choices.forEach { choice ->
@@ -90,7 +95,7 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
             }
         },
         confirmButton = {
-            TextButton(enabled = selected != null && accepted && !loading && !busy && !error, onClick = {
+            TextButton(enabled = protected && selected != null && accepted && !loading && !busy && !error, onClick = {
                 val choice = selected ?: return@TextButton
                 busy = true
                 scope.launch {
@@ -105,13 +110,21 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
 }
 
 @Composable
-internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (OfflineEntry) -> Unit, activeId: String?) {
+internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (OfflineEntry) -> Unit, activeId: String?, playAll: (List<OfflineEntry>) -> Unit) {
     val thai = LocalConfiguration.current.locales[0].language == "th"
     val rows by store.state.collectAsStateWithLifecycle()
-    val wifi by store.wifiOnly.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var remove by remember { mutableStateOf<OfflineEntry?>(null) }
+    var byTitle by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
+    LifecycleStartEffect(store) {
+        val refresh = scope.launch {
+            try { store.reconcile() }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { error = true }
+        }
+        onStopOrDispose { refresh.cancel() }
+    }
     fun action(block: suspend () -> Unit) { scope.launch {
         try { error = false; block() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { error = true }
     } }
@@ -120,21 +133,33 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
             TextButton(onClick = close) { Text(if (thai) "ย้อนกลับ" else "Back") }
             Text(if (thai) "ดาวน์โหลด" else "Downloads", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val complete = rows.filter { store.option(it) != null }
+        val ordered = if (byTitle) complete.sortedBy { it.video.title } else complete
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PlaylistCover(complete.firstOrNull()?.video?.thumbnailUrl, Modifier.width(132.dp).aspectRatio(16f / 9f))
             Column(Modifier.weight(1f)) {
-                Text(if (thai) "เฉพาะ Wi-Fi" else "Wi-Fi only")
-                Text(if (thai) "ใช้กับงานใหม่และงานที่กดดาวน์โหลดต่อ" else "Applies to new and resumed jobs",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (thai) "เพลย์ลิสต์ดาวน์โหลด" else "Downloads playlist", style = MaterialTheme.typography.titleMedium)
+                Text(if (thai) "พร้อมเล่น ${complete.size} รายการ" else "${complete.size} completed", style = MaterialTheme.typography.bodySmall)
+                Text(mb(rows.sumOf { it.bytes }), style = MaterialTheme.typography.labelSmall)
             }
-            Switch(checked = wifi, onCheckedChange = { action { store.setWifi(it) } })
         }
-        Text((if (thai) "พื้นที่ดาวน์โหลด " else "Offline storage ") + mb(rows.sumOf { it.bytes }),
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { playAll(ordered) }, enabled = ordered.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                Text(if (thai) "เล่นทั้งหมด" else "Play all")
+            }
+            OutlinedButton(onClick = { playAll(ordered.shuffled()) }, enabled = ordered.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                Text(if (thai) "สุ่มเล่น" else "Shuffle")
+            }
+        }
+        TextButton(onClick = { byTitle = !byTitle }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(if (byTitle) if (thai) "เรียงตามชื่อ" else "Title" else if (thai) "เรียงตามสถานะ" else "Status")
+        }
         if (error) Text(if (thai) "ดำเนินการไม่สำเร็จ ลองอีกครั้ง" else "Could not complete action", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
         HorizontalDivider()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (rows.isEmpty()) item { Text(if (thai) "ยังไม่มีรายการดาวน์โหลด" else "No downloads yet", Modifier.padding(16.dp)) }
-            items(rows.sortedWith(compareBy<OfflineEntry> { it.status == OfflineStatus.COMPLETE }.thenBy { it.video.title }), key = { it.video.id }) { row ->
+            items(if (byTitle) rows.sortedBy { it.video.title } else rows.sortedWith(compareBy<OfflineEntry> { it.status == OfflineStatus.COMPLETE }.thenBy { it.video.title }), key = { it.video.id }) { row ->
                 val ready = row.status == OfflineStatus.COMPLETE && store.option(row) != null
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                     PlaylistCover(row.video.thumbnailUrl, Modifier.width(112.dp).aspectRatio(16f / 9f).clickable(enabled = ready) { play(row) })
@@ -145,10 +170,11 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                             OfflineStatus.QUEUED -> if (thai) "รอเครือข่าย/คิว" else "Queued / waiting for network"
                             OfflineStatus.DOWNLOADING -> if (thai) "กำลังดาวน์โหลด" else "Downloading"
                             OfflineStatus.PAUSED -> if (thai) "หยุดชั่วคราว" else "Paused"
-                            OfflineStatus.COMPLETE -> if (ready) if (thai) "พร้อมเล่นออฟไลน์" else "Available offline" else if (thai) "ไม่พบไฟล์" else "Files missing"
+                            OfflineStatus.COMPLETE -> if (ready) if (row.shared != null) if (thai) "พร้อมเล่นออฟไลน์ · กู้คืนได้" else "Offline · recoverable" else if (thai) "เฉพาะในแอป · ย้ายไฟล์ในการตั้งค่า" else "App only · migrate in settings" else if (thai) "ไม่พบไฟล์หรือสิทธิ์" else "Files or permission missing"
                             OfflineStatus.FAILED -> when (row.error) {
                                 "unsupported" -> if (thai) "ไม่รองรับสตรีมนี้" else "Unsupported stream"
                                 "space" -> if (thai) "พื้นที่ไม่เพียงพอ" else "Insufficient space"
+                                "missing" -> if (thai) "ไม่พบไฟล์เดิม · ตรวจโฟลเดอร์กู้คืน" else "Files missing · check recovery folder"
                                 else -> if (thai) "ดาวน์โหลดไม่สำเร็จ" else "Download failed"
                             }
                             OfflineStatus.DELETING -> if (thai) "กำลังลบ" else "Deleting"
@@ -163,7 +189,7 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                         Row {
                             when (row.status) {
                                 OfflineStatus.QUEUED, OfflineStatus.DOWNLOADING -> TextButton(onClick = { action { store.pause(row.video.id) } }) { Text(if (thai) "พัก" else "Pause") }
-                                OfflineStatus.PAUSED, OfflineStatus.FAILED -> TextButton(onClick = { action { store.resume(row.video.id) } }) { Text(if (thai) "ดาวน์โหลดต่อ" else "Resume") }
+                                OfflineStatus.PAUSED, OfflineStatus.FAILED -> TextButton(enabled = row.shared == null, onClick = { action { store.resume(row.video.id) } }) { Text(if (thai) "ดาวน์โหลดต่อ" else "Resume") }
                                 OfflineStatus.COMPLETE -> TextButton(onClick = { play(row) }, enabled = ready) { Text(if (thai) "เล่น" else "Play") }
                                 else -> Unit
                             }

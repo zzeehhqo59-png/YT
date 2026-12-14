@@ -28,6 +28,7 @@ dependencies {
     implementation(project(":core:diagnostics"))
     implementation(project(":engine:extractor-api"))
     implementation(libs.lifecycle.viewmodel.ktx)
+    implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.core)
     implementation(libs.coil.compose)
     testImplementation(libs.junit)

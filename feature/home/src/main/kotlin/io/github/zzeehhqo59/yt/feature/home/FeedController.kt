@@ -21,6 +21,7 @@ internal class FeedController(
     private val disk: HomeFeedCache? = null,
     private val persist: (String) -> Boolean = { true },
     private val diskReadKey: (String) -> String = { it },
+    private val freshOnly: Boolean = false,
     private val fetch: suspend (String, String?) -> VideoPage
 ) {
     private data class Cache(val state: FeedState, val timestamp: Long)
@@ -39,11 +40,11 @@ internal class FeedController(
         job?.cancel()
         key = value
         failedMore = false
-        val cached = cache[value]
-        mutable.value = cached?.state ?: FeedState()
+        val cached = if (freshOnly) null else cache[value]
+        mutable.value = cached?.state ?: FeedState(feedKey = value)
         if (clearing) return
         if (cached != null && fresh(cached)) return
-        load(false, restoreDisk = cached == null && disk != null)
+        load(false, restoreDisk = !freshOnly && cached == null && disk != null)
     }
 
     private fun fresh(cached: Cache) = System.nanoTime() - cached.timestamp <= CachePolicy.FRESH_MS * 1_000_000L
@@ -64,7 +65,8 @@ internal class FeedController(
         val old = mutable.value
         val token = if (more) old.next ?: return else null
         job?.cancel()
-        mutable.value = old.copy(loading = !more, loadingMore = more, error = null)
+        mutable.value = if (freshOnly && !more) FeedState(loading = true, feedKey = k)
+            else old.copy(loading = !more, loadingMore = more, error = null)
         job = scope.launch {
             try {
                 if (restoreDisk && disk != null) {
@@ -89,13 +91,15 @@ internal class FeedController(
                 if (key != k) return@launch
                 val next = if (more) old.append(page) else FeedState(
                     items = page.items.distinctBy { it.id }.take(300),
-                    next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true)
+                    next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true, feedKey = k)
                 mutable.value = next
                 failedMore = false
-                cache[k] = Cache(next, if (more) cache[k]?.timestamp ?: System.nanoTime() else System.nanoTime())
-                while (cache.size > 8) cache.remove(cache.keys.first())
+                if (!freshOnly) {
+                    cache[k] = Cache(next, if (more) cache[k]?.timestamp ?: System.nanoTime() else System.nanoTime())
+                    while (cache.size > 8) cache.remove(cache.keys.first())
+                }
                 // First-page refresh only. Never restore a process-local continuation token from disk.
-                if (!more && disk != null && persist(k)) {
+                if (!freshOnly && !more && disk != null && persist(k)) {
                     try { diskLock.withLock { withContext(Dispatchers.IO) { disk.write(k, next.items) } } }
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }

@@ -50,6 +50,14 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
     private val mutable = MutableStateFlow(SubscriptionFeedState())
     val state = mutable.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            try { diskLock.withLock { withContext(Dispatchers.IO) { disk.clear() } } }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
+        }
+    }
+
     fun open(channelIds: List<String>, priority: List<String> = channelIds) {
         val next = channelIds.distinct().sorted()
         fetchOrder = (priority.filter { it in next } + next).distinct()
@@ -61,7 +69,15 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         ids = next
         entries.clear(); visited.clear(); failures.clear()
         mutable.value = SubscriptionFeedState(total = ids.size, channelIds = ids)
-        load(force = false)
+        load()
+    }
+
+    fun deactivate() {
+        job?.cancel(); job = null
+        opened = false; reopen = false
+        ids = emptyList(); fetchOrder = emptyList()
+        entries.clear(); visited.clear(); failures.clear()
+        mutable.value = SubscriptionFeedState(generation = generation)
     }
 
     fun refresh(priority: List<String> = fetchOrder) {
@@ -70,21 +86,20 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
         job?.cancel()
         generation++
         visited.clear(); failures.clear()
-        // Keep visible entries while new first pages arrive; never carry over old tokens.
-        entries.replaceAll { _, entry -> entry.copy(token = null, cached = true) }
-        load(force = true)
+        entries.clear()
+        load()
     }
 
     fun more() {
         if (job?.isActive == true) return
-        load(force = false)
+        load()
     }
 
     fun retry() {
         if (job?.isActive == true) return
         visited.removeAll(failures)
         failures.clear()
-        load(force = true)
+        load()
     }
 
     private fun publish(loading: Boolean) {
@@ -99,7 +114,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
             }, ids, generation)
     }
 
-    private fun load(force: Boolean) {
+    private fun load() {
         if (clearing) return
         if (ids.isEmpty()) { publish(false); return }
         val selected = ids
@@ -111,30 +126,10 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
                 val targets = if (!paging) pending else entries.entries.filter {
                     it.key !in failures && (it.value.token != null || it.value.cached)
                 }.take(4).map { it.key }
-                // Show saved rows before making network calls.
-                val snapshots = if (!paging) diskLock.withLock { withContext(Dispatchers.IO) {
-                    targets.associateWith { id ->
-                        try { disk.read(id) } catch (_: Exception) {
-                            diagnostics.report(ErrorCode.CACHE_READ, Operation.FEED_CACHE); null
-                        }
-                    }
-                } } else emptyMap()
-                ensureActive()
-                if (ids != selected) return@launch
-                for ((id, saved) in snapshots) {
-                    if (saved != null && entries[id] == null) entries[id] = Entry(saved.items, null, true)
-                }
-                publish(true)
                 for (id in targets) {
                     ensureActive()
                     if (ids != selected) return@launch
                     val previous = entries[id]
-                    val snapshot = snapshots[id]
-                    if (!force && !paging && snapshot != null && CachePolicy.fresh(snapshot.savedAt, System.currentTimeMillis())) {
-                        visited.add(id)
-                        publish(true)
-                        continue
-                    }
                     val token = if (paging) previous?.token else null
                     try {
                         val page = provider.uploads(id, token)
@@ -147,17 +142,13 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
                             page.continuation?.takeUnless { it == token || page.items.isEmpty() || merged.size >= CachePolicy.MAX_ITEMS }, false)
                         visited.add(id)
                         failures.remove(id)
-                        if (token == null) try {
-                            diskLock.withLock { withContext(Dispatchers.IO) { disk.write(id, owned) } }
-                        } catch (cancel: CancellationException) { throw cancel }
-                        catch (_: Exception) { diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (failure: Exception) {
                         ensureActive()
                         visited.add(id); failures.add(id)
                         val kind = (failure as? ExtractionFailure)?.kind
                         if (kind == FailureKind.EXPIRED_PAGE && previous != null) {
-                            entries[id] = previous.copy(token = null, cached = true)
+                            entries[id] = previous.copy(token = null, cached = false)
                         }
                         val code = when (kind) {
                             FailureKind.NETWORK -> ErrorCode.NETWORK
@@ -197,7 +188,7 @@ class SubscriptionFeedViewModel(private val provider: ChannelProvider,
 
     private fun Entry?.orEmptyItems() = this?.items.orEmpty()
     fun trimMemory() {
-        // Current visible rows are retained; the disk cache is the reusable source.
+        // Only the current visible session may retain rows.
         if (job?.isActive != true) entries.entries.removeAll { it.value.items.isEmpty() && it.value.token == null }
     }
 

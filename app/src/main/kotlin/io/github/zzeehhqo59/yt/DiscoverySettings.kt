@@ -19,16 +19,13 @@ internal fun DiscoverySettings(store: RecommendationStore) {
     var slider by remember(p.exploration) { mutableFloatStateOf(p.exploration.toFloat()) }
     var confirm by remember { mutableStateOf(false) }
     HorizontalDivider()
-    Text(if (thai) "ความหลากหลายของคำแนะนำ" else "Recommendation diversity", style = MaterialTheme.typography.titleMedium)
+    Text(if (thai) "ความหลากหลายของ Shorts" else "Shorts recommendation diversity", style = MaterialTheme.typography.titleMedium)
     Text(if (thai) "สำรวจเนื้อหาใหม่ ${slider.roundToInt()}% (น้ำหนักการจัดอันดับ)" else "Exploration weight: ${slider.roundToInt()}%")
     Slider(value = slider, onValueChange = { slider = it }, onValueChangeFinished = { store.setExploration(slider.roundToInt()) },
         valueRange = 0f..100f, steps = 19, enabled = p.enabled)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(if (thai) "ตรงความสนใจ" else "Relevance", style = MaterialTheme.typography.labelSmall)
         Text(if (thai) "ค้นพบสิ่งใหม่" else "Discovery", style = MaterialTheme.typography.labelSmall)
-    }
-    OutlinedButton(onClick = { store.setExploration(85); store.refreshRecommendations() }, enabled = p.enabled, modifier = Modifier.fillMaxWidth()) {
-        Text(if (thai) "โหมดสำรวจเนื้อหาใหม่" else "Explore new topics")
     }
     OutlinedButton(onClick = store::refreshRecommendations, modifier = Modifier.fillMaxWidth()) {
         Text(if (thai) "เปลี่ยนชุดคำแนะนำ" else "Refresh recommendations")
@@ -74,5 +71,31 @@ internal fun ShortsRepeatSettings(store: RecommendationStore) {
             else "Previously opened Shorts may appear again. History and learning are unchanged.") },
         confirmButton = { TextButton(onClick = { store.clearShortExposure(); clear = false }) { Text(if (thai) "ล้าง" else "Clear") } },
         dismissButton = { TextButton(onClick = { clear = false }) { Text(if (thai) "ยกเลิก" else "Cancel") } })
+    if (failed) Text(if (thai) "บันทึกไม่สำเร็จ" else "Could not save", color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+internal fun FeedCategorySettings(store: RecommendationStore) {
+    val settings by store.state.collectAsStateWithLifecycle()
+    val failed by store.failed.collectAsStateWithLifecycle()
+    val thai = LocalConfiguration.current.locales[0].language == "th"
+    val prefs = settings ?: return
+    Text(if (thai) "หมวดหมู่ฟีด" else "Feed categories", style = MaterialTheme.typography.titleMedium)
+    Text(if (thai) "ซ่อนเฉพาะแท็บ ไม่ได้บล็อกวิดีโอในระบบแนะนำ" else "Hide tabs without blocking related videos.",
+        style = MaterialTheme.typography.bodySmall)
+    SettingsToggle(if (thai) "หน้าแรก" else "Home",
+        if (thai) "เปิดเสมอ" else "Always enabled", true, false) {}
+    val labels = listOf(
+        Triple("DISCOVER", "สำรวจ", "Explore"),
+        Triple("MUSIC", "เพลง", "Music"),
+        Triple("TECH", "เทคโนโลยี", "Technology"),
+        Triple("FOOD", "อาหาร", "Food"),
+        Triple("TRAVEL", "ท่องเที่ยว", "Travel"),
+        Triple("GAMING", "เกม", "Gaming")
+    )
+    labels.forEach { (key, th, en) ->
+        SettingsToggle(if (thai) th else en, if (thai) "แสดงในแถบหมวดหมู่" else "Show category tab",
+            key !in prefs.hiddenFeedTopics, true) { store.setFeedTopicVisible(key, it) }
+    }
     if (failed) Text(if (thai) "บันทึกไม่สำเร็จ" else "Could not save", color = MaterialTheme.colorScheme.error)
 }
