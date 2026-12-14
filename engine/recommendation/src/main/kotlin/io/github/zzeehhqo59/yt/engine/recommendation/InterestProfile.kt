@@ -46,6 +46,7 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
     val seeds = linkedMapOf<String, Double>()
     val disliked = linkedSetOf<String>()
     fun recent(at: Long) = at > settings.resetAt && at <= now
+    fun shortTermFactor(at: Long): Double = if (at <= settings.shortTermResetAt && at > settings.shortTermResetAt - 14 * 86_400_000L) .15 else 1.0
     fun add(map: MutableMap<String, Double>, key: String, weight: Double) {
         map[key] = (map[key] ?: 0.0) + weight
     }
@@ -64,9 +65,9 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
                 // Existing resume positions are not watch time; only new measured evidence is used.
                 val evidence = settings.watch[v.id]?.takeIf { recent(it.at) }
                 val ratio = evidence?.let { (it.millis.toDouble() / it.duration).coerceIn(0.0, 1.0) }
-                video(v, 1.0 + 6.0 * (ratio ?: 0.0), row.at)
+                video(v, (1.0 + 6.0 * (ratio ?: 0.0)) * shortTermFactor(row.at), row.at)
                 if (ratio != null) v.channelKeys().forEach {
-                    add(watch, it, ratio)
+                    add(watch, it, ratio * shortTermFactor(row.at))
                     watchCounts[it] = (watchCounts[it] ?: 0) + 1
                 }
             }
@@ -91,13 +92,13 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
             if (settings.allows(v)) v.channelKeys().forEach { add(channels, it, 10.0) }
         }
         settings.learnedSearches.entries.sortedByDescending { it.value }.take(30).filter { recent(it.value) }.forEach { row ->
-            words(row.key).forEach { add(terms, it, RecommendationFormula.decay(3.0, row.value, now)) }
+            words(row.key).forEach { add(terms, it, RecommendationFormula.decay(3.0 * shortTermFactor(row.value), row.value, now)) }
         }
     }
     val subscriptions = if (settings.enabled && library.loaded) library.subscriptions.filter {
         recent(it.subscribedAt) && channelKey(it.url) !in settings.blocked
     }.take(20).map { it.id } else emptyList()
-    val queries = if (settings.enabled && library.loaded) settings.learnedSearches.entries.sortedByDescending { it.value }.filter { recent(it.value) }
+    val queries = if (settings.enabled && library.loaded) settings.learnedSearches.entries.sortedByDescending { it.value }.filter { recent(it.value) && shortTermFactor(it.value) == 1.0 }
         .map { it.key.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
     val inferredQuery = terms.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(3).joinToString(" ") { it.key }
     val topicQueries = if (queries.isEmpty() && inferredQuery.isNotBlank()) listOf(inferredQuery) else queries
