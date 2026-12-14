@@ -9,6 +9,7 @@
     <string name="backup_exported">บันทึกไฟล์สำรองแล้ว</string>
     <string name="backup_imported">รวมข้อมูลสำรองสำเร็จ</string>
     <string name="backup_export_failed">ส่งออกไม่สำเร็จ ไฟล์ที่เลือกอาจไม่สมบูรณ์</string>
+    <string name="backup_export_limit">ข้อมูลสำรองเกินขนาดที่รองรับ (100,000 รายการ หรือ 96 MiB รวม และไม่เกิน 20,000 รายการหรือ 16 MiB ต่อชุดเพลย์ลิสต์/กลุ่ม) ไม่มีการลบข้อมูลในแอป</string>
     <string name="backup_invalid">ไฟล์ไม่ถูกต้อง ไม่รองรับ หรือมีขนาดเกินกำหนด ยังไม่มีการนำเข้าข้อมูล</string>
     <string name="backup_import_failed">นำเข้าไม่สำเร็จ ไม่มีการบันทึกข้อมูลบางส่วนลงฐานข้อมูล</string>
 </resources>

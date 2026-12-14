@@ -9,6 +9,7 @@
     <string name="backup_exported">Backup saved.</string>
     <string name="backup_imported">Backup merged successfully.</string>
     <string name="backup_export_failed">Could not export. The selected file may be incomplete.</string>
+    <string name="backup_export_limit">Backup exceeds the supported size (100,000 records, 96 MiB total; 20,000 records or 16 MiB per playlist/group chunk). No library data was deleted.</string>
     <string name="backup_invalid">Invalid, unsupported or oversized backup file. Nothing was imported.</string>
     <string name="backup_import_failed">Import failed. No partial database changes were committed.</string>
 </resources>

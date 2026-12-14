@@ -18,7 +18,7 @@ import java.util.UUID
 internal data class SharedOfflineFiles(val tree: String, val directory: String,
                                       val video: String?, val audio: String?)
 internal data class ArchivedOffline(val metadata: JSONObject, val files: SharedOfflineFiles, val created: Long)
-internal data class ArchiveScan(val records: List<ArchivedOffline>, val unverified: Set<String>, val contentsVerified: Boolean)
+internal data class ArchiveScan(val records: List<ArchivedOffline>, val unverified: Set<String>, val contentsVerified: Boolean, val omitted: Set<String>)
 
 /** Local SAF documents only. A record is published last, after both media tracks are verified. */
 internal class OfflineArchive(context: Context) {
@@ -127,7 +127,8 @@ internal class OfflineArchive(context: Context) {
             catch (_: Exception) { unverified.add(id) }
         }
         check(granted(tree))
-        return ArchiveScan(output.sortedByDescending { it.created }.distinctBy { it.metadata.optString("id") }.take(500), unverified, verifyContents)
+        val unique = output.sortedByDescending { it.created }.distinctBy { it.metadata.optString("id") }
+        return ArchiveScan(unique.take(500), unverified, verifyContents, unique.drop(500).mapTo(hashSetOf()) { it.metadata.optString("id") })
     }
 
     private suspend fun digest(uri: Uri, expected: Long): String =

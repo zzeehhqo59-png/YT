@@ -11,6 +11,8 @@ import java.io.OutputStream
 import java.net.URI
 
 /** Bounded, versioned JSON. Parse fully before attempting a database transaction. */
+class BackupLimitException : IllegalArgumentException("Backup size limit exceeded")
+
 object BackupCodec {
     const val MAX_BYTES = 16 * 1024 * 1024
     private const val MAX_ROWS = 20_000
@@ -54,19 +56,20 @@ object BackupCodec {
     private fun emptyBackup() = LibraryBackup(emptyList(), emptyList(), emptyList(), emptyList())
 
     fun write(backup: LibraryBackup, output: OutputStream) {
-        require(backup.count <= STREAM_MAX_ROWS) { "Backup exceeds 100,000 records" }
+        if (backup.count > STREAM_MAX_ROWS) throw BackupLimitException()
         var written = 0L
         fun emit(text: String) {
             val bytes = text.toByteArray(Charsets.UTF_8)
             written += bytes.size
-            require(written <= STREAM_MAX_BYTES) { "Backup exceeds 96 MiB" }
+            if (written > STREAM_MAX_BYTES) throw BackupLimitException()
             output.write(bytes)
         }
         emit(STREAM_PREFIX)
         var first = true
         fun chunk(value: LibraryBackup) {
+            if (value.count > MAX_ROWS) throw BackupLimitException()
             val encoded = encodeChunk(value).toString()
-            require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_BYTES)
+            if (encoded.toByteArray(Charsets.UTF_8).size > MAX_BYTES) throw BackupLimitException()
             if (!first) emit(",")
             emit(encoded)
             first = false
@@ -98,7 +101,16 @@ object BackupCodec {
     private fun readStream(input: InputStream): LibraryBackup {
         val bounded = object : java.io.FilterInputStream(input) {
             private var bytes = 0L
-            private fun add(n: Int) { if (n > 0) { bytes += n; require(bytes <= STREAM_MAX_BYTES) } }
+            private var chunkStart = -1L
+            fun beginChunk() { chunkStart = bytes }
+            fun endChunk() { chunkStart = -1L }
+            private fun add(n: Int) {
+                if (n <= 0) return
+                bytes += n
+                require(bytes <= STREAM_MAX_BYTES)
+                // Allow a small reader look-ahead margin, not a giant single malicious JSON object.
+                require(chunkStart < 0 || bytes - chunkStart <= MAX_BYTES + 32 * 1024L)
+            }
             override fun read(): Int = super.read().also { if (it >= 0) add(1) }
             override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { add(it) }
         }
@@ -119,6 +131,7 @@ object BackupCodec {
         reader.beginArray()
         while (reader.hasNext()) {
             require(++chunks <= STREAM_MAX_ROWS)
+            bounded.beginChunk()
             var nodes = 0
             fun value(depth: Int): Any {
                 require(depth <= 12 && ++nodes <= 600_000)
@@ -145,6 +158,7 @@ object BackupCodec {
                 }
             }
             val chunk = decode(value(1) as? JSONObject ?: error("Invalid backup chunk"))
+            bounded.endChunk()
             require(chunk.count > 0)
             total += chunk.count
             require(total <= STREAM_MAX_ROWS)
