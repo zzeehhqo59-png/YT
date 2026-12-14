@@ -1,9 +1,11 @@
 # YT — Project Knowledge & Handoff (TH)
 
 อัปเดต 14 ธันวาคม 2026 | Checkpoint v0.9.2 / versionCode 24
-เอกสารความรู้สำหรับเริ่มแชตหรือส่งต่องานใหม่โดยไม่ต้องพึ่งประวัติ ChatGPT เป็นเอกสารกำกับการพัฒนา ไม่ใช่การอนุมัติให้เริ่มแก้โค้ดหรือ release โดยอัตโนมัติ
+เอกสารความรู้สำหรับเริ่มแชตหรือส่งต่องานใหม่โดยไม่ต้องพึ่งประวัติ ChatGPT เป็นเอกสารกำกับการพัฒนา ไม่ใช่คำสั่งเริ่มงานเอง แต่เมื่อเจ้าของสั่งพัฒนาจริง ให้ดำเนินการจนถึง Signed Production APK ตาม [กฎถาวร APK](APK_RELEASE_SOP_TH.md) โดยไม่ถามอนุมัติซ้ำ
 
 ## 0. วิธีเริ่มงานต่อ
+**ข้อกำหนดถาวรสำคัญที่สุดเรื่อง APK:** อ่าน [APK Release SOP (TH)](APK_RELEASE_SOP_TH.md) ก่อนเริ่มงานทุกครั้ง เมื่อได้รับคำสั่งพัฒนาจริง การ Build/ตรวจ CI/อนุมัติ exact head/Merge/Signing/ส่ง artifact เป็นงานเดียวกัน ไม่รอเจ้าของสั่งซ้ำ หากยังเป็นแผนอนาคตไม่เริ่มงานเอง
+
 อ่าน [Research & Investigation Protocol v2.0](RESEARCH_PROTOCOL_V2_TH.md) ควบคู่กับเอกสารนี้ เป็นมาตรฐานการวิจัยและวิเคราะห์บั๊กที่เจ้าของอนุมัติให้ใช้แล้ว ไม่ใช่ฟีเจอร์ของ APK
 
 1. อ่านเอกสารนี้, README, เอกสารใน docs และตรวจ main, PR, exact head, CI, signing, artifact สดจาก GitHub ก่อนลงมือ
@@ -106,7 +108,7 @@ Logical boundaries ไม่จำเป็นต้องสร้าง Gradle
 อ้างอิง docs/SIGNING.md, docs/AUTOMATED_RELEASE.md, .github/workflows/signed-release.yml บน main; ตรวจ workflow จริงก่อนทำ
 1. หลังได้รับอนุมัติ scope: ตรวจ main, branch, code, versionName/code, diff/dependencies, push/PR; docs/infrastructure อย่างเดียวไม่ bump app version
 2. Push CI สร้าง unsigned release/debug/reports/schema, tests/lint; PR CI เป็น gate แยก ต้องตรวจทั้งคู่ success สำหรับ exact approved SHA, event, repo, attempt, artifacts; head เปลี่ยนต้องตรวจใหม่
-3. Explicit exact-head approval ผ่าน .github/release-candidate.json (PR/head/expected base/version) ตาม trusted integration; ไม่ bypass หรือ merge ทุก PR โดยอัตโนมัติ
+3. ผู้ช่วยดำเนินการ Explicit exact-head approval ผ่าน .github/release-candidate.json (PR/head/expected base/version) ตาม trusted integration หลังตรวจ CI และ scope ที่เจ้าของสั่งแล้ว ไม่ถามอนุมัติ Build/Merge/Signing ซ้ำ; ไม่ bypass หรือ merge PR ที่ไม่ได้รับอนุมัติ scope
 4. Trusted integration squash merge candidate ที่อนุมัติ; reuse unsigned release เมื่อ approved tree ตรง merged tree ยกเว้น approval record; dispatch signing ด้วย source_run_id; หากไม่เข้าเงื่อนไขให้ใช้ trusted main fallback ตาม workflow หลังตรวจเหตุผล ไม่ build ซ้ำโดยไม่จำเป็น
 5. Prepare verify repo/workflow/run/head/attempt/merged provenance/archive digest/size/APK SHA-256/entries. Isolated signing job บน main ใน production-signing environment รับ verified input เท่านั้น ไม่ checkout source หรือเรียก Gradle; align/sign/verify package/version/cert; ไม่เปิดเผย secrets; ตรวจ fingerprint เดิม (YT_CERT_SHA256)
 6. ตรวจ artifact yt-signed-production-<run_id> ยังไม่หมดอายุ พร้อม checksum/cert/provenance จาก log; ส่งลิงก์จริงและ known issues; ไม่ส่ง unsigned/debug เป็น update
