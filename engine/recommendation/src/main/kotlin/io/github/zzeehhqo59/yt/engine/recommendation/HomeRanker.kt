@@ -33,14 +33,18 @@ internal object HomeRanker {
                 else -> 50.0
             }
             val penalty = if (v.id in profile.disliked) 40.0 else if (v.id in profile.watched) 35.0 else 0.0
-            c to RecommendationFormula.home(interest, satisfaction, watch, channel, fresh, context, popularity, penalty)
+            val explore = settings.exploration / 100.0
+            val unfamiliar = if (keys.none { (profile.channels[it] ?: 0.0) > 0.0 }) 80.0 else 30.0
+            val novelty = .55 * unfamiliar + .30 * fresh + .15 * popularity - penalty
+            val relevance = RecommendationFormula.home(interest, satisfaction, watch, channel, fresh, context, popularity, penalty)
+            c to (relevance * (1 - explore) + novelty * explore)
         }.sortedWith(compareByDescending<Pair<Candidate, Double>> { it.second }.thenBy { it.first.video.id }).toMutableList()
         val output = mutableListOf<Candidate>()
         val counts = mutableMapOf<String, Int>()
         fun key(c: Candidate) = channelKey(c.video.channelUrl) ?: c.video.channelName.lowercase()
         while (ranked.isNotEmpty() && output.size < 50) {
             // Give exploration a real slot where available; avoid adjacent same-channel items.
-            val explore = output.size % 10 == 7
+            val explore = (output.size + 1) * settings.exploration / 100 > output.size * settings.exploration / 100
             val preferred = ranked.indexOfFirst { (c, _) ->
                 (!explore || c.source == CandidateSource.EXPLORE || c.source == CandidateSource.DISCOVERY) &&
                     (output.lastOrNull()?.let(::key) != key(c)) && (counts[key(c)] ?: 0) < 3
