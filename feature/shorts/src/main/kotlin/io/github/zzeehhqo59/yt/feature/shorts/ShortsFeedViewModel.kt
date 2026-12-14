@@ -98,6 +98,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
         if (mutable.value.items.size >= MAX_ITEMS) { mutable.update { it.copy(exhausted = true) }; return }
         mutable.update { it.copy(loading = true, error = null, limited = false) }
         job = viewModelScope.launch {
+            val originalCount = mutable.value.items.size
             val candidates = linkedMapOf<String, VideoSummary>()
             var failure: Exception? = null
             try {
@@ -106,7 +107,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val excluded = mutableSetOf<String>()
                 val fixed = if (thai) listOf("shorts ไทย", "shorts ทำอาหาร", "shorts ท่องเที่ยว", "shorts สัตว์", "shorts เกม", "shorts วิทยาศาสตร์", "shorts ตลก", "shorts ดนตรี")
                     else listOf("shorts", "shorts cooking", "shorts travel", "shorts animals", "shorts gaming", "shorts science", "shorts comedy", "shorts music")
-                val personal = if (prefs.enabled && local.loaded) prefs.learnedSearches.entries.filter { it.value > prefs.resetAt }.sortedByDescending { it.value }
+                val personal = if (prefs.enabled && local.loaded) prefs.learnedSearches.entries.filter { it.value > prefs.resetAt && (it.value > prefs.shortTermResetAt || it.value <= prefs.shortTermResetAt - 14 * 86_400_000L) }.sortedByDescending { it.value }
                     .take(3).map { it.key.take(80) + " shorts" } else emptyList()
                 val queries = if (prefs.exploration >= 70) fixed else (fixed + personal).distinct()
                 val turn = rotation++
@@ -210,7 +211,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     else -> ErrorCode.SHORTS
                 }
                 if (kind == FailureKind.EXPIRED_PAGE) cursors.clear()
-                val error = if (failure != null && (merged.size == existing.size || limited))
+                val error = if ((failure != null && (merged.size == existing.size || limited)) || merged.size == originalCount)
                     diagnostics.report(code, Operation.SHORTS_FEED).code.id else null
                 mutable.value = ShortsFeedState(merged, error = error, limited = limited,
                     exhausted = merged.size >= MAX_ITEMS)
