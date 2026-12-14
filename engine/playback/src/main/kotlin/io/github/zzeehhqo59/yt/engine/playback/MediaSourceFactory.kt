@@ -28,7 +28,7 @@ internal class MediaSourceFactory(context: Context) {
     private val progressive = ProgressiveMediaSource.Factory(data)
     private val adaptive = DefaultMediaSourceFactory(data)
 
-    fun create(option: PlaybackOption, caption: PlaybackCaption? = null, summary: VideoSummary? = null): MediaSource {
+    fun create(option: PlaybackOption, caption: PlaybackCaption? = null, summary: VideoSummary? = null, shortCache: Boolean = false): MediaSource {
         fun item(url: String, mime: String? = null): MediaItem =
             MediaItem.Builder().setUri(url).apply {
                 summary?.let { video ->
@@ -43,13 +43,17 @@ internal class MediaSourceFactory(context: Context) {
                         .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
                 ))
             }.build()
+        val warmed = if (shortCache && option.kind in setOf(SourceKind.PROGRESSIVE, SourceKind.MERGED))
+            ShortStartupCache.reader(data) else null
+        val direct = warmed?.let { ProgressiveMediaSource.Factory(it) } ?: progressive
+        val withSubtitles = warmed?.let { DefaultMediaSourceFactory(it) } ?: adaptive
         fun video(url: String): MediaSource = if (caption == null)
-            progressive.createMediaSource(item(url)) else adaptive.createMediaSource(item(url))
+            direct.createMediaSource(item(url)) else withSubtitles.createMediaSource(item(url))
         return when (option.kind) {
             SourceKind.PROGRESSIVE -> video(option.videoUrl)
             SourceKind.MERGED -> MergingMediaSource(
                 video(option.videoUrl),
-                progressive.createMediaSource(MediaItem.fromUri(requireNotNull(option.audioUrl)))
+                direct.createMediaSource(MediaItem.fromUri(requireNotNull(option.audioUrl)))
             )
             SourceKind.HLS, SourceKind.DASH -> adaptive.createMediaSource(item(option.videoUrl,
                 if (option.kind == SourceKind.HLS) MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MPD))
