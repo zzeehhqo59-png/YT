@@ -49,23 +49,25 @@ object ShortsRanker {
         return diversify(scored.map { it.first }, previous)
     }
 
-    /** Keep the ranked order when possible; relax limits only for scarce inventory. */
+    /** Estimate usable inventory, not just candidate count, before deciding to fetch more sources. */
+    fun diverseCount(candidates: List<VideoSummary>, previous: List<VideoSummary>): Int =
+        diversify(candidates, previous).size
+
+    /** Never append a known same-channel neighbor. Scarce inventory is deferred, not force-published. */
     private fun diversify(ordered: List<VideoSummary>, previous: List<VideoSummary>): List<VideoSummary> {
         val pool = ordered.toMutableList()
         val result = mutableListOf<VideoSummary>()
         val recent = ArrayDeque(previous.takeLast(9))
-        fun key(v: VideoSummary) = channelKey(v.channelUrl) ?: v.channelName.trim().lowercase(java.util.Locale.ROOT)
+        fun matches(a: VideoSummary, b: VideoSummary): Boolean = a.channelKeys().any { it in b.channelKeys() }
         while (pool.isNotEmpty()) {
-            fun eligible(v: VideoSummary, gap: Int, cap: Boolean): Boolean {
-                val k = key(v)
-                if (k.isBlank()) return true
-                return recent.takeLast(gap).none { key(it) == k } &&
-                    (!cap || recent.count { key(it) == k } < 2)
-            }
+            fun eligible(v: VideoSummary, gap: Int, cap: Boolean): Boolean =
+                recent.takeLast(gap).none { matches(v, it) } &&
+                    (!cap || recent.count { matches(v, it) } < 2)
             val next = pool.indexOfFirst { eligible(it, 3, true) }.takeIf { it >= 0 }
+                ?: pool.indexOfFirst { eligible(it, 2, true) }.takeIf { it >= 0 }
                 ?: pool.indexOfFirst { eligible(it, 1, true) }.takeIf { it >= 0 }
                 ?: pool.indexOfFirst { eligible(it, 1, false) }.takeIf { it >= 0 }
-                ?: 0
+                ?: break
             val video = pool.removeAt(next)
             result.add(video)
             recent.addLast(video)
