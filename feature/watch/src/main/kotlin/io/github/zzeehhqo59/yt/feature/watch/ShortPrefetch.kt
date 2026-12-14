@@ -25,7 +25,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
         val now = SystemClock.elapsedRealtime()
         if (now < retryAfter) return
         val next = ids.distinct().take(count.coerceIn(0, 3))
-        if (next == wanted && (worker?.isActive == true || next.all { slots[it]?.let { s -> now - s.created < TTL } == true })) return
+        if (next == wanted && (worker?.isActive == true || next.all { slots[it]?.let { s -> now - s.created < TTL && s.plan.isCompleted && !s.plan.isCancelled } == true })) return
         worker?.cancel(); warming?.cancel()
         loadingId = null
         wanted = next
@@ -35,9 +35,11 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
             remove
         }
         next.forEach { id -> slots.putIfAbsent(id, Slot(now, CompletableDeferred())) }
+        val batch = next.mapNotNull { id -> slots[id]?.let { id to it } }
         worker = scope.launch {
-            for ((index, id) in next.withIndex()) {
-                val slot = slots[id] ?: continue
+            try {
+            for ((index, item) in batch.withIndex()) {
+                val (id, slot) = item
                 try {
                     val plan = if (slot.plan.isCompleted) slot.plan.await() else {
                         loadingId = id
@@ -60,8 +62,15 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
                     retryAfter = SystemClock.elapsedRealtime() + if (limited) 60_000 else 10_000
                     diagnostics.report(if (limited) ErrorCode.RATE_LIMITED else ErrorCode.PREFETCH, operation)
                     if (limited) slot.plan.completeExceptionally(error) else slot.plan.complete(null)
-                    if (limited) break
+                    if (limited) {
+                        batch.drop(index + 1).forEach { (_, pending) -> pending.plan.completeExceptionally(error) }
+                        break
+                    }
                 }
+            }
+            } finally {
+                // An interrupted or rate-limited batch must not leave a waiter unresolved.
+                batch.forEach { (_, slot) -> if (!slot.plan.isCompleted) slot.plan.cancel() }
             }
         }
     }
@@ -83,7 +92,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
         if (SystemClock.elapsedRealtime() - slot.created >= TTL) { slots.remove(id)?.plan?.cancel(); return null }
         return try {
             // Reuse the actual request instead of issuing a duplicate on a slow connection.
-            slot.plan.await()
+            withTimeoutOrNull(4_000L) { slot.plan.await() }
         } catch (cancel: CancellationException) {
             currentCoroutineContext().ensureActive()
             null

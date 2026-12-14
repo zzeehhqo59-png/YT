@@ -2,8 +2,6 @@ package io.github.zzeehhqo59.yt.engine.extractor_newpipe
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.InfoItem
@@ -35,8 +33,7 @@ import io.github.zzeehhqo59.yt.core.model.ChannelPlaylistPage
 class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, PlaybackExtractor, ChannelProvider, ShortsProvider, CommentsProvider {
     private val pages = PageRegistry()
     private val commentPages = PageRegistry(capacity = 600)
-    private val mutex = Mutex()
-    private val playbackWaiting = java.util.concurrent.atomic.AtomicInteger(0)
+    private val gate = ProviderGate()
     private val service by lazy {
         NewPipe.init(HttpDownloader(), org.schabi.newpipe.extractor.localization.Localization.DEFAULT,
             org.schabi.newpipe.extractor.localization.ContentCountry("TH"))
@@ -211,14 +208,7 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     }
 
     private suspend fun <T> runProvider(priority: Boolean = false, block: () -> T): T {
-        if (priority) playbackWaiting.incrementAndGet()
-        try {
-            // Keep NewPipe globally serialized, but let queued playback jump discovery requests.
-            while (true) {
-                if ((priority || playbackWaiting.get() == 0) && mutex.tryLock()) break
-                kotlinx.coroutines.delay(25)
-            }
-        } finally { if (priority) playbackWaiting.decrementAndGet() }
+        gate.acquire(priority)
         try {
             return withContext(Dispatchers.IO) {
             try {
@@ -240,6 +230,6 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
                 throw ExtractionFailure(FailureKind.NETWORK, error)
             }
         }
-        } finally { mutex.unlock() }
+        } finally { gate.release() }
     }
 }
