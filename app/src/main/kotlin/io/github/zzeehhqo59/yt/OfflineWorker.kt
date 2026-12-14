@@ -18,8 +18,11 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URI
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.util.concurrent.TimeUnit
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -79,24 +82,45 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     if (tracks.isEmpty()) throw Unsupported()
                     var finished = 0L
                     var lastUpdate = 0L
+                    var lastCheck = 0L
+                    var sampleTime = 0L
+                    var sampleBytes = 0L
+                    var rate = 0L
                     for ((index, track) in tracks.withIndex()) {
                         ensureActive()
                         if (!store.active(videoId, revision)) throw CancellationException()
                         checkWifi(row)
                         val bytes = transfer(directory, track, { current, expected ->
-                            checkWifi(row)
                             ensureActive()
-                            if (!store.active(videoId, revision)) throw CancellationException()
                             val now = android.os.SystemClock.elapsedRealtime()
+                            val received = finished + current
+                            if (now - lastCheck >= 250) {
+                                lastCheck = now
+                                checkWifi(row)
+                                if (!store.active(videoId, revision)) throw CancellationException()
+                            }
+                            if (sampleTime == 0L || received < sampleBytes) {
+                                sampleTime = now; sampleBytes = received; rate = 0L
+                            }
                             if (now - lastUpdate >= 900) {
                                 lastUpdate = now
+                                val elapsed = now - sampleTime
+                                if (elapsed >= 500) {
+                                    val instant = ((received - sampleBytes).coerceAtLeast(0L) * 1000 / elapsed)
+                                    rate = if (rate == 0L) instant else (rate * 2 + instant) / 3
+                                    sampleBytes = received; sampleTime = now
+                                }
                                 val total = if (index == tracks.lastIndex) finished + expected else 0L
-                                store.progress(videoId, revision, finished + current, total)
-                                notifyForeground(row, finished + current, total)
+                                store.progress(videoId, revision, received, total, rate)
+                                notifyForeground(row, received, total)
                             }
                         })
                         finished += bytes
                     }
+                    checkWifi(row)
+                    ensureActive()
+                    if (!store.active(videoId, revision)) throw CancellationException()
+                    store.progress(videoId, revision, finished, finished, finalizing = true)
                     store.complete(row.copy(video = plan.video.copy(isShort = row.video.isShort || plan.video.isShort), status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
                         actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED), revision)
                     Result.success()
@@ -116,23 +140,20 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
     private data class Track(val name: String, val url: String, val key: String)
 
-    private fun connection(url: String, offset: Long, etag: String?): HttpURLConnection {
+    private fun request(url: String, start: Long?, end: Long?, etag: String?): Response {
         val uri = URI(url)
         val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: throw Unsupported()
         if (uri.scheme != "https" || uri.userInfo != null || uri.port !in listOf(-1, 443) ||
             !(host == "googlevideo.com" || host.endsWith(".googlevideo.com"))) throw Unsupported()
-        return (uri.toURL().openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false
-            connectTimeout = 15_000; readTimeout = 20_000
-            setRequestProperty("Accept-Encoding", "identity")
-            if (offset > 0 && etag != null) {
-                setRequestProperty("Range", "bytes=$offset-")
-                setRequestProperty("If-Range", etag)
-            }
+        val builder = Request.Builder().url(url).header("Accept-Encoding", "identity")
+        if (start != null && end != null) {
+            builder.header("Range", "bytes=$start-$end")
+            if (etag != null) builder.header("If-Range", etag)
         }
+        return client.newCall(builder.build()).execute()
     }
 
-    /** Resume only against a matching strong validator and exact Content-Range; otherwise restart safely. */
+    /** Bounded sequential ranges on the same representation; resume across attempts requires a strong ETag. */
     private suspend fun transfer(dir: File, track: Track, progress: suspend (Long, Long) -> Unit): Long {
         val final = File(dir, track.name + ".media")
         val part = File(dir, track.name + ".part")
@@ -140,62 +161,82 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val previous = runCatching { JSONObject(meta.readText()) }.getOrNull()
         val previousKey = previous?.optString("key")
         val previousTotal = previous?.optLong("total") ?: 0L
-        val validator = previous?.optString("etag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
-        if (previousKey == track.key && previousTotal > 0 && final.isFile && final.length() == previousTotal) return previousTotal
+        var validator = strongDownloadEtag(previous?.optString("etag"))
+        if (previousKey == track.key && previousTotal in 1..MAX_TRACK_BYTES && final.isFile && final.length() == previousTotal) return previousTotal
         if (final.exists() && !final.delete()) throw IOException("old track")
-        var offset = if (previousKey == track.key && validator != null && part.length() in 1 until previousTotal) part.length() else 0L
-        if (offset == 0L) { part.delete(); meta.delete() }
-        var http = connection(track.url, offset, validator)
-        try {
-            var code = http.responseCode
-            if (offset > 0 && code != 206) {
-                http.disconnect()
-                offset = 0L
-                part.delete(); meta.delete()
-                http = connection(track.url, 0, null)
-                code = http.responseCode
-            }
-            val type = http.contentType.orEmpty().substringBefore(";").trim().lowercase(java.util.Locale.ROOT)
-            if (type.isNotEmpty() && !type.startsWith("video/") && !type.startsWith("audio/") && type != "application/octet-stream") throw Unsupported()
-            val etag = http.getHeaderField("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
-            val length = http.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-            val total = if (offset > 0) {
-                val range = Regex("bytes (\\d+)-(\\d+)/(\\d+)").matchEntire(http.getHeaderField("Content-Range").orEmpty())
-                    ?: throw IOException("range")
-                val start = range.groupValues[1].toLong()
-                val end = range.groupValues[2].toLong()
-                val full = range.groupValues[3].toLong()
-                if (code != 206 || start != offset || end != full - 1 || length != full - offset || etag != validator) {
-                    part.delete(); meta.delete(); throw IOException("validator")
-                }
-                full
-            } else {
-                if (code != 200) throw IOException("HTTP $code")
-                length
-            }
-            if (total !in 1..MAX_TRACK_BYTES) throw Unsupported()
-            if (dir.usableSpace < total - offset + 64L * 1024 * 1024) throw NoSpace()
-            meta.writeText(JSONObject().put("key", track.key).put("total", total).put("etag", etag ?: "").toString())
-            var written = offset
-            http.inputStream.use { input ->
-                java.io.FileOutputStream(part, offset > 0).use { output ->
-                    val buffer = ByteArray(128 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        written += n
-                        if (written > total) throw IOException("length mismatch")
-                        output.write(buffer, 0, n)
-                        progress(written, total)
+        var written = if (previousKey == track.key && validator != null && previousTotal in 1..MAX_TRACK_BYTES &&
+            part.length() in 1 until previousTotal) part.length() else 0L
+        var total = if (written > 0L) previousTotal else 0L
+        if (written == 0L) { part.delete(); meta.delete(); validator = null }
+        var fullOnly = false
+        var restarted = false
+        val buffer = ByteArray(128 * 1024)
+        java.io.RandomAccessFile(part, "rw").use { output ->
+            output.setLength(written)
+            while (total == 0L || written < total) {
+                currentCoroutineContext().ensureActive()
+                val start = written
+                val end = if (total > 0L) minOf(total - 1, start + DOWNLOAD_RANGE_BYTES - 1) else start + DOWNLOAD_RANGE_BYTES - 1
+                request(track.url, if (fullOnly) null else start, if (fullOnly) null else end, validator).use { response ->
+                    val code = response.code
+                    if (!fullOnly && start == 0L && (code == 400 || code == 416)) {
+                        // Some origins do not accept range requests. Try ordinary streaming once.
+                        fullOnly = true
+                    } else {
+                        val body = response.body ?: throw IOException("empty response")
+                        val type = response.header("Content-Type").orEmpty().substringBefore(";").trim().lowercase(java.util.Locale.ROOT)
+                        if (type.isNotEmpty() && !type.startsWith("video/") && !type.startsWith("audio/") && type != "application/octet-stream")
+                            throw Unsupported()
+                        if (response.header("Content-Encoding")?.lowercase(java.util.Locale.ROOT) !in setOf(null, "identity"))
+                            throw IOException("unexpected encoding")
+                        val tag = strongDownloadEtag(response.header("ETag"))
+                        val length = body.contentLength()
+                        val responseEnd: Long
+                        if (code == 206 && !fullOnly) {
+                            val range = checkedDownloadRange(response.header("Content-Range"), start, end, length, total, MAX_TRACK_BYTES)
+                            if (range == null || (start > 0L && validator != tag)) {
+                                output.setLength(0); meta.delete()
+                                throw IOException("range or validator changed")
+                            }
+                            total = range.total
+                            responseEnd = range.end + 1
+                        } else if (code == 200) {
+                            if (length !in 1..MAX_TRACK_BYTES) throw Unsupported()
+                            if (start > 0L) {
+                                if (restarted) throw IOException("range ignored repeatedly")
+                                restarted = true
+                                output.setLength(0); written = 0L
+                            }
+                            total = length
+                            responseEnd = total
+                            fullOnly = true
+                        } else throw IOException("HTTP $code")
+                        if (dir.usableSpace < total - written + 64L * 1024 * 1024) throw NoSpace()
+                        if (written == 0L) {
+                            validator = tag
+                            meta.writeText(JSONObject().put("key", track.key).put("total", total).put("etag", tag ?: "").toString())
+                        }
+                        output.seek(written)
+                        body.byteStream().use { input ->
+                            while (written < responseEnd) {
+                                currentCoroutineContext().ensureActive()
+                                val n = input.read(buffer, 0, minOf(buffer.size.toLong(), responseEnd - written).toInt())
+                                if (n < 0) throw IOException("incomplete range")
+                                if (n == 0) continue
+                                output.write(buffer, 0, n)
+                                written += n
+                                progress(written, total)
+                            }
+                            if (input.read() != -1) throw IOException("range exceeds declared length")
+                        }
                     }
-                    output.fd.sync()
                 }
             }
-            if (written != total || part.length() != total) throw IOException("incomplete")
-            Files.move(part.toPath(), final.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            return total
-        } finally { http.disconnect() }
+            output.fd.sync()
+        }
+        if (written != total || part.length() != total) throw IOException("incomplete")
+        Files.move(part.toPath(), final.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        return total
     }
 
     private fun foreground(row: OfflineEntry, bytes: Long, total: Long): ForegroundInfo {
@@ -213,5 +254,9 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val CHANNEL = "yt-downloads"
         private const val MAX_TRACK_BYTES = 4L * 1024 * 1024 * 1024
         private val serial = Mutex()
+        private val client = OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false)
+            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false).build()
     }
 }

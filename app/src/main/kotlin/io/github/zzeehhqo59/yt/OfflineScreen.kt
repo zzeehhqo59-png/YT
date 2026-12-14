@@ -207,7 +207,7 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                         Text(row.video.channelName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val status = when (row.status) {
                             OfflineStatus.QUEUED -> if (thai) "รอเครือข่าย/คิว" else "Queued / waiting for network"
-                            OfflineStatus.DOWNLOADING -> if (thai) "กำลังดาวน์โหลด" else "Downloading"
+                            OfflineStatus.DOWNLOADING -> if (row.finalizing) { if (thai) "กำลังตรวจสอบและจัดเก็บไฟล์" else "Verifying and archiving" } else if (thai) "กำลังดาวน์โหลด" else "Downloading"
                             OfflineStatus.PAUSED -> if (thai) "หยุดชั่วคราว" else "Paused"
                             OfflineStatus.COMPLETE -> if (ready) if (row.shared != null) if (thai) "พร้อมเล่นออฟไลน์ · กู้คืนได้" else "Offline · recoverable" else if (thai) "เฉพาะในแอป · ย้ายไฟล์ในการตั้งค่า" else "App only · migrate in settings" else if (thai) "ไม่พบไฟล์หรือสิทธิ์" else "Files or permission missing"
                             OfflineStatus.FAILED -> when (row.error) {
@@ -224,6 +224,14 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                         Text((if (row.choice.audioOnly) if (thai) "เสียง" else "Audio" else "${row.actualHeight ?: row.choice.height}p") + " · " + mb(row.bytes) +
                             if (row.total > 0 && row.status != OfflineStatus.COMPLETE) " / " + mb(row.total) else "", style = MaterialTheme.typography.labelSmall)
                         if (row.status == OfflineStatus.DOWNLOADING) {
+                            if (!row.finalizing && row.bytesPerSecond > 0L) {
+                                val rate = mb(row.bytesPerSecond) + "/s"
+                                val eta = remainingSeconds(row.bytes, row.total, row.bytesPerSecond)?.let { seconds ->
+                                    val clock = "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
+                                    if (thai) " · เหลือประมาณ $clock" else " · ~$clock remaining"
+                                }.orEmpty()
+                                Text(rate + eta, style = MaterialTheme.typography.labelMedium)
+                            }
                             if (row.total > 0) LinearProgressIndicator(progress = { (row.bytes.toDouble() / row.total).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
                             else LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
