@@ -12,7 +12,8 @@ data class FeedState(
     val loaded: Boolean = false,
     val autoLoadAllowed: Boolean = true,
     val error: FeedError? = null,
-    val fromDisk: Boolean = false
+    val fromDisk: Boolean = false,
+    val feedKey: String? = null
 ) {
     fun append(page: io.github.zzeehhqo59.yt.core.model.VideoPage): FeedState =
         copy(items = (items + page.items).distinctBy { it.id }.take(300),
