@@ -1,5 +1,7 @@
 package io.github.zzeehhqo59.yt.core.database
 
+import android.util.JsonReader
+import android.util.JsonToken
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -15,7 +17,7 @@ object BackupCodec {
     private const val FORMAT = "yt-local-library"
     private const val VERSION = 4
 
-    fun write(backup: LibraryBackup, output: OutputStream) {
+    private fun encodeChunk(backup: LibraryBackup): JSONObject {
         require(backup.count <= MAX_ROWS)
         val root = JSONObject()
             .put("format", FORMAT).put("version", VERSION)
@@ -42,13 +44,123 @@ object BackupCodec {
             .put("channels", JSONArray().also { ids -> bundle.channelIds.sorted().forEach { ids.put(it) } })
         })
         decode(root) // Do not report success for a backup our own reader cannot accept.
-        val bytes = root.toString().toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_BYTES)
-        output.write(bytes)
+        return root
+    }
+
+    // v5 is a bounded JSON envelope of validated v4 chunks; old v1–v4 files remain readable.
+    private const val STREAM_PREFIX = "{\"format\":\"yt-local-library-stream\",\"version\":5,\"chunks\":["
+    private const val STREAM_MAX_BYTES = 96L * 1024 * 1024
+    private const val STREAM_MAX_ROWS = 100_000
+    private fun emptyBackup() = LibraryBackup(emptyList(), emptyList(), emptyList(), emptyList())
+
+    fun write(backup: LibraryBackup, output: OutputStream) {
+        require(backup.count <= STREAM_MAX_ROWS) { "Backup exceeds 100,000 records" }
+        var written = 0L
+        fun emit(text: String) {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            written += bytes.size
+            require(written <= STREAM_MAX_BYTES) { "Backup exceeds 96 MiB" }
+            output.write(bytes)
+        }
+        emit(STREAM_PREFIX)
+        var first = true
+        fun chunk(value: LibraryBackup) {
+            val encoded = encodeChunk(value).toString()
+            require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_BYTES)
+            if (!first) emit(",")
+            emit(encoded)
+            first = false
+        }
+        backup.history.chunked(256).forEach { chunk(emptyBackup().copy(history = it)) }
+        backup.saved.chunked(256).forEach { chunk(emptyBackup().copy(saved = it)) }
+        backup.subscriptions.chunked(256).forEach { chunk(emptyBackup().copy(subscriptions = it)) }
+        backup.searches.chunked(256).forEach { chunk(emptyBackup().copy(searches = it)) }
+        backup.playlists.forEach { chunk(emptyBackup().copy(playlists = listOf(it))) }
+        backup.groups.forEach { chunk(emptyBackup().copy(groups = listOf(it))) }
+        emit("],\"count\":" + backup.count + "}")
         output.flush()
     }
 
     fun read(input: InputStream): LibraryBackup {
+        val prefix = STREAM_PREFIX.toByteArray(Charsets.UTF_8)
+        val source = java.io.PushbackInputStream(input, prefix.size)
+        val probe = ByteArray(prefix.size)
+        var count = 0
+        while (count < probe.size) {
+            val n = source.read(probe, count, probe.size - count)
+            if (n < 0) break
+            if (n > 0) count += n
+        }
+        source.unread(probe, 0, count)
+        return if (count == prefix.size && probe.contentEquals(prefix)) readStream(source) else readLegacy(source)
+    }
+
+    private fun readStream(input: InputStream): LibraryBackup {
+        val bounded = object : java.io.FilterInputStream(input) {
+            private var bytes = 0L
+            private fun add(n: Int) { if (n > 0) { bytes += n; require(bytes <= STREAM_MAX_BYTES) } }
+            override fun read(): Int = super.read().also { if (it >= 0) add(1) }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { add(it) }
+        }
+        val reader = JsonReader(java.io.InputStreamReader(bounded, Charsets.UTF_8.newDecoder()))
+        reader.isLenient = false
+        val history = mutableListOf<HistoryRow>()
+        val saved = mutableListOf<SavedRow>()
+        val subscriptions = mutableListOf<SubscriptionRow>()
+        val searches = mutableListOf<SearchRow>()
+        val playlists = mutableListOf<PlaylistBundle>()
+        val groups = mutableListOf<SubscriptionGroup>()
+        var total = 0
+        var chunks = 0
+        reader.beginObject()
+        require(reader.nextName() == "format" && reader.nextString() == "yt-local-library-stream")
+        require(reader.nextName() == "version" && reader.nextInt() == 5)
+        require(reader.nextName() == "chunks")
+        reader.beginArray()
+        while (reader.hasNext()) {
+            require(++chunks <= STREAM_MAX_ROWS)
+            var nodes = 0
+            fun value(depth: Int): Any {
+                require(depth <= 12 && ++nodes <= 600_000)
+                return when (reader.peek()) {
+                    JsonToken.BEGIN_OBJECT -> JSONObject().also { obj ->
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            val key = reader.nextName()
+                            require(key.length <= 100 && !obj.has(key))
+                            obj.put(key, value(depth + 1))
+                        }
+                        reader.endObject()
+                    }
+                    JsonToken.BEGIN_ARRAY -> JSONArray().also { arr ->
+                        reader.beginArray()
+                        while (reader.hasNext()) arr.put(value(depth + 1))
+                        reader.endArray()
+                    }
+                    JsonToken.STRING -> reader.nextString().also { require(it.length <= 8192 && '\u0000' !in it) }
+                    JsonToken.NUMBER -> reader.nextString().toLong()
+                    JsonToken.BOOLEAN -> reader.nextBoolean()
+                    JsonToken.NULL -> { reader.nextNull(); JSONObject.NULL }
+                    else -> error("Invalid backup token")
+                }
+            }
+            val chunk = decode(value(1) as? JSONObject ?: error("Invalid backup chunk"))
+            require(chunk.count > 0)
+            total += chunk.count
+            require(total <= STREAM_MAX_ROWS)
+            history.addAll(chunk.history); saved.addAll(chunk.saved); subscriptions.addAll(chunk.subscriptions)
+            searches.addAll(chunk.searches); playlists.addAll(chunk.playlists); groups.addAll(chunk.groups)
+        }
+        reader.endArray()
+        require(reader.nextName() == "count" && reader.nextInt() == total)
+        reader.endObject()
+        require(reader.peek() == JsonToken.END_DOCUMENT)
+        require(playlists.map { it.playlist.id }.distinct().size == playlists.size)
+        require(groups.map { it.group.id }.distinct().size == groups.size)
+        return LibraryBackup(history, saved, subscriptions, searches, playlists, groups)
+    }
+
+    private fun readLegacy(input: InputStream): LibraryBackup {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (true) {

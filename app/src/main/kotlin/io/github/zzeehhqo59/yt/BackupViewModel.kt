@@ -29,7 +29,14 @@ internal class BackupViewModel(application: Application) : AndroidViewModel(appl
             try {
                 val backup = library.exportLibrary()
                 withContext(Dispatchers.IO) {
-                    requireNotNull(resolver.openOutputStream(uri, "wt")).use { BackupCodec.write(backup, it) }
+                    // Validate and stage the complete backup before opening the destination.
+                    val temp = java.io.File.createTempFile("yt-library-", ".json", getApplication<Application>().cacheDir)
+                    try {
+                        temp.outputStream().buffered().use { BackupCodec.write(backup, it) }
+                        requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
+                            temp.inputStream().use { it.copyTo(out) }
+                        }
+                    } finally { temp.delete() }
                 }
                 mutable.value = BackupUiState(message = BackupMessage.EXPORTED)
             } catch (cancel: CancellationException) { throw cancel }

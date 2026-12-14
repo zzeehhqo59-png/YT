@@ -34,7 +34,10 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     private val groupStore = SubscriptionGroupStore(database)
     private val backups = BackupTransactions(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val requests = Channel<suspend () -> Unit>(64)
+    private val requests = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val enqueueLock = Any()
+    private data class Checkpoint(var row: HistoryRow)
+    private var lastCheckpoint: Checkpoint? = null
     private val errors = MutableStateFlow<String?>(null)
     private val reloads = MutableStateFlow(0)
     private val raw = MutableStateFlow(LibrarySnapshot())
@@ -67,12 +70,15 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
         .let { it.code.id + " · " + it.traceId.take(8) }
 
     private fun write(action: suspend () -> Unit) {
-        if (requests.trySend(action).isFailure) errors.value = report()
+        synchronized(enqueueLock) {
+            lastCheckpoint = null
+            check(requests.trySend(action).isSuccess) { "Library writer closed" }
+        }
     }
 
     private suspend fun <T> queued(action: suspend () -> T): T {
         val result = CompletableDeferred<T>()
-        requests.send {
+        write {
             try { result.complete(action()) }
             catch (cancel: CancellationException) { result.cancel(cancel); throw cancel }
             catch (failure: Exception) { errors.value = report(); result.completeExceptionally(failure) }
@@ -89,7 +95,7 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
     suspend fun resumePosition(id: String): Long {
         // Read after previously queued checkpoints, even when a video is reopened immediately.
         val result = CompletableDeferred<Long>()
-        requests.send {
+        write {
             try {
                 result.complete(dao.historyFor(id)?.let {
                     ResumePolicy.resume(it.positionMs, it.durationMs, it.completed)
@@ -111,7 +117,22 @@ class LocalLibrary(context: Context, private val diagnostics: DiagnosticStore) {
         val duration = durationMs.coerceAtLeast(0)
         val row = HistoryRow(StoredVideo.from(video), position, duration,
             System.currentTimeMillis(), ResumePolicy.completed(position, duration))
-        write { if (recording.value.watch) dao.saveHistory(row) }
+        synchronized(enqueueLock) {
+            val pending = lastCheckpoint
+            if (pending != null && pending.row.video.id == row.video.id) {
+                pending.row = row
+            } else {
+                val slot = Checkpoint(row)
+                lastCheckpoint = slot
+                check(requests.trySend {
+                    val latest = synchronized(enqueueLock) {
+                        if (lastCheckpoint === slot) lastCheckpoint = null
+                        slot.row
+                    }
+                    if (recording.value.watch) dao.saveHistory(latest)
+                }.isSuccess) { "Library writer closed" }
+            }
+        }
     }
     fun removeHistory(id: String) = write { dao.removeHistory(id) }
     fun clearHistory() = write { dao.clearHistory() }

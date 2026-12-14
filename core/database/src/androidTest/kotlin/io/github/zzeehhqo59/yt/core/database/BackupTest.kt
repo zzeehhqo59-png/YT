@@ -38,6 +38,20 @@ class BackupTest {
         } finally { db.close() }
     }
 
+    @Test fun largeHistoryRoundTripAndTruncatedBackupRejected() {
+        val many = backup.copy(history = List(20_001) { index ->
+            HistoryRow(video.copy(id = index.toString().padStart(11, '0')), 1, 120_000, 2, false)
+        })
+        val bytes = ByteArrayOutputStream().also { BackupCodec.write(many, it) }.toByteArray()
+        assertEquals(many, BackupCodec.read(ByteArrayInputStream(bytes)))
+        assertTrue(runCatching { BackupCodec.read(ByteArrayInputStream(bytes.copyOf(bytes.size - 1))) }.isFailure)
+    }
+
+    @Test fun legacyV4StillReadable() {
+        val old = """{"format":"yt-local-library","version":4,"history":[],"saved":[],"subscriptions":[],"searches":[],"playlists":[],"groups":[]}"""
+        assertEquals(LibraryBackup(emptyList(), emptyList(), emptyList(), emptyList()), BackupCodec.read(ByteArrayInputStream(old.toByteArray())))
+    }
+
     @Test fun invalidFormatRejected() {
         val error = runCatching { BackupCodec.read(ByteArrayInputStream("""{"format":"other","version":1}""".toByteArray())) }
         assertTrue(error.isFailure)
