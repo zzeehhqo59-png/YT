@@ -14,6 +14,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
     private var worker: Job? = null
     private var warming: Job? = null
     private var wanted = emptyList<String>()
+    private var loadingId: String? = null
     private var retryAfter = 0L
 
     fun schedule(id: String, operation: Operation = Operation.SHORTS_PREFETCH) = scheduleWindow(listOf(id), 1, 0, operation) {}
@@ -26,6 +27,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
         val next = ids.distinct().take(count.coerceIn(0, 3))
         if (next == wanted && (worker?.isActive == true || next.all { slots[it]?.let { s -> now - s.created < TTL } == true })) return
         worker?.cancel(); warming?.cancel()
+        loadingId = null
         wanted = next
         slots.entries.removeAll { (id, slot) ->
             val remove = id !in next || now - slot.created >= TTL || !slot.plan.isCompleted
@@ -37,8 +39,14 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
             for ((index, id) in next.withIndex()) {
                 val slot = slots[id] ?: continue
                 try {
-                    val plan = if (slot.plan.isCompleted) slot.plan.await() else
-                        extractor.playback(id).takeIf { it.video.id == id && it.options.isNotEmpty() }.also { slot.plan.complete(it) }
+                    val plan = if (slot.plan.isCompleted) slot.plan.await() else {
+                        loadingId = id
+                        val value = extractor.playback(id).takeIf { it.video.id == id && it.options.isNotEmpty() }
+                        ensureActive()
+                        loadingId = null
+                        slot.plan.complete(value)
+                        value
+                    }
                     ensureActive()
                     if (index < warmCount && plan != null && slots[id] === slot) {
                         // Bytes are a separate cancellable job: promotion never waits for byte warmup.
@@ -47,6 +55,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
                     }
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (error: Exception) {
+                    loadingId = null
                     val limited = (error as? ExtractionFailure)?.kind == FailureKind.RATE_LIMITED
                     retryAfter = SystemClock.elapsedRealtime() + if (limited) 60_000 else 10_000
                     diagnostics.report(if (limited) ErrorCode.RATE_LIMITED else ErrorCode.PREFETCH, operation)
@@ -59,8 +68,9 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
     /** Keep a completed or in-flight target only; other background requests cannot delay a swipe. */
     fun retain(id: String) {
         warming?.cancel()
-        if (slots[id] == null || slots[id]?.plan?.isCompleted == true) {
-            worker?.cancel(); worker = null
+        if (loadingId != id) {
+            worker?.cancel(); worker = null; loadingId = null
+            if (slots[id]?.plan?.isCompleted != true) slots.remove(id)?.plan?.cancel()
         }
         slots.entries.removeAll { (key, slot) ->
             if (key == id || (slot.plan.isCompleted && !slot.plan.isCancelled)) false
@@ -72,20 +82,22 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
         val slot = slots[id] ?: return null
         if (SystemClock.elapsedRealtime() - slot.created >= TTL) { slots.remove(id)?.plan?.cancel(); return null }
         return try {
-            // Reuse an actual in-flight extraction, but abandon queued/unstarted slots on fast swipes.
-            withTimeoutOrNull(2_500) { slot.plan.await() }
+            // Reuse the actual request instead of issuing a duplicate on a slow connection.
+            slot.plan.await()
         } catch (cancel: CancellationException) {
             currentCoroutineContext().ensureActive()
             null
         } finally {
-            slots.remove(id)
-            worker?.cancel(); worker = null
-            warming?.cancel(); warming = null
-            slots.entries.removeAll { (_, other) -> if (!other.plan.isCompleted) { other.plan.cancel(); true } else false }
+            if (slots[id] === slot) {
+                slots.remove(id)
+                worker?.cancel(); worker = null; loadingId = null
+                warming?.cancel(); warming = null
+                slots.entries.removeAll { (_, other) -> if (!other.plan.isCompleted) { other.plan.cancel(); true } else false }
+            }
         }
     }
     fun clear() {
-        worker?.cancel(); warming?.cancel(); worker = null; warming = null
+        worker?.cancel(); warming?.cancel(); worker = null; warming = null; loadingId = null
         slots.values.forEach { it.plan.cancel() }; slots.clear(); wanted = emptyList()
     }
     private companion object { const val TTL = 60_000L }
