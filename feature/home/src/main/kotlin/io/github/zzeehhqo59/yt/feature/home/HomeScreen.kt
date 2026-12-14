@@ -16,15 +16,25 @@ import io.github.zzeehhqo59.yt.core.model.VideoSummary
 @Composable
 fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh: () -> Unit,
                more: () -> Unit, retry: () -> Unit, open: (VideoSummary) -> Unit, channel: (String) -> Unit,
-               personalized: Boolean = false, scrollRequest: Int = 0) {
-    var topic by rememberSaveable { mutableStateOf(BrowseTopic.DISCOVER.name) }
+               personalized: Boolean = false, scrollRequest: Int = 0,
+               hiddenTopics: Set<String> = emptySet(), onLeave: () -> Unit = {}) {
+    var topic by remember { mutableStateOf(BrowseTopic.HOME.name) }
+    val effectiveTopic = if (topic in hiddenTopics) BrowseTopic.HOME.name else topic
+    val latestOnLeave by rememberUpdatedState(onLeave)
+    DisposableEffect(Unit) { onDispose { latestOnLeave() } }
     val thai = LocalConfiguration.current.locales[0].language == "th"
-    LaunchedEffect(topic, thai) { select(BrowseTopic.valueOf(topic), thai) }
+    LaunchedEffect(effectiveTopic, thai) {
+        topic = effectiveTopic
+        select(BrowseTopic.valueOf(effectiveTopic), thai)
+    }
+    val expectedKey = effectiveTopic + if (thai) ":th" else ":en"
+    val visibleState = if (state.feedKey == expectedKey) state else FeedState(loading = true)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BrowseTopic.entries.forEach { value ->
+            BrowseTopic.entries.filter { it == BrowseTopic.HOME || it.name !in hiddenTopics }.forEach { value ->
                 val label = when(value) {
+                    BrowseTopic.HOME -> R.string.home_title
                     BrowseTopic.DISCOVER -> R.string.topic_discover
                     BrowseTopic.MUSIC -> R.string.topic_music
                     BrowseTopic.TECH -> R.string.topic_tech
@@ -32,10 +42,10 @@ fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh
                     BrowseTopic.TRAVEL -> R.string.topic_travel
                     BrowseTopic.GAMING -> R.string.topic_gaming
                 }
-                FilterChip(selected = topic == value.name, onClick = { topic = value.name }, label = { Text(stringResource(label)) })
+                FilterChip(selected = effectiveTopic == value.name, onClick = { topic = value.name }, label = { Text(stringResource(label)) })
             }
         }
-        key(topic) {
+        key(effectiveTopic) {
             val topicList = rememberLazyListState()
             var handled by rememberSaveable { mutableIntStateOf(scrollRequest) }
             LaunchedEffect(scrollRequest) {
@@ -44,9 +54,12 @@ fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh
                     topicList.animateScrollToItem(0)
                 }
             }
-            FeedList(state, topicList, refresh, more, retry, open, channel, Modifier.weight(1f)) {
+            FeedList(visibleState, topicList, refresh, more, retry, open, channel, Modifier.weight(1f)) {
                 item {
-                    Text(stringResource(if (personalized && topic == BrowseTopic.DISCOVER.name) R.string.feed_personalized else R.string.feed_discovery), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Text(if (effectiveTopic == BrowseTopic.HOME.name) {
+                        if (personalized) stringResource(R.string.feed_personalized)
+                        else if (thai) "เปิดการเรียนรู้เพื่อรับคำแนะนำ" else "Enable learning for recommendations"
+                    } else stringResource(R.string.feed_discovery), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
