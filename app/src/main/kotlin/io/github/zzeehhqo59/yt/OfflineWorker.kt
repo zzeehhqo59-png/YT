@@ -15,16 +15,12 @@ import io.github.zzeehhqo59.yt.core.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
-import java.io.File
 import java.io.IOException
 import java.net.URI
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.util.concurrent.TimeUnit
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /** Only public, direct, unprotected media from the existing extractor. No DRM or account access. */
 class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -32,7 +28,6 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     private val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
     private val notificationId = (id.hashCode() and Int.MAX_VALUE).coerceAtLeast(1)
     private class Unsupported : Exception()
-    private class NoSpace : Exception()
     private class WaitingForWifi : Exception()
     private class ForegroundUnavailable : Exception()
     private suspend fun notifyForeground(row: OfflineEntry, bytes: Long, total: Long) {
@@ -76,8 +71,8 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     val directory = store.folder(videoId)
                     if (!directory.exists() && !directory.mkdirs()) throw IOException("directory")
                     val tracks = buildList {
-                        option?.let { add(Track("video", it.videoUrl, it.id)) }
-                        audioUrl?.let { add(Track("audio", it, audio?.id ?: option?.id.orEmpty() + ":audio")) }
+                        option?.let { add(DownloadTrack("video", it.videoUrl, it.id)) }
+                        audioUrl?.let { add(DownloadTrack("audio", it, audio?.id ?: option?.id.orEmpty() + ":audio")) }
                     }
                     if (tracks.isEmpty()) throw Unsupported()
                     var finished = 0L
@@ -90,7 +85,7 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         ensureActive()
                         if (!store.active(videoId, revision)) throw CancellationException()
                         checkWifi(row)
-                        val bytes = transfer(directory, track, { current, expected ->
+                        val bytes = OfflineTransfer(::request).transfer(directory, track, { current, expected ->
                             ensureActive()
                             val now = android.os.SystemClock.elapsedRealtime()
                             val received = finished + current
@@ -131,14 +126,12 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     val retry = failure is WaitingForWifi || (transient && row.failures < 2)
                     store.update(videoId, revision) { it.copy(status = if (retry) OfflineStatus.QUEUED else OfflineStatus.FAILED,
                         failures = if (transient) row.failures + 1 else row.failures,
-                        error = when (failure) { is Unsupported -> "unsupported"; is NoSpace -> "space"; is WaitingForWifi -> "wifi"; is ForegroundUnavailable -> "foreground"; else -> "network" }) }
+                        error = when (failure) { is Unsupported, is DownloadTransferUnsupported -> "unsupported"; is DownloadTransferNoSpace -> "space"; is WaitingForWifi -> "wifi"; is ForegroundUnavailable -> "foreground"; else -> "network" }) }
                     if (retry) Result.retry() else Result.failure()
                 }
             }
         } finally { serial.unlock() }
     }
-
-    private data class Track(val name: String, val url: String, val key: String)
 
     private fun request(url: String, start: Long?, end: Long?, etag: String?): Response {
         val uri = URI(url)
@@ -151,92 +144,6 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (etag != null) builder.header("If-Range", etag)
         }
         return client.newCall(builder.build()).execute()
-    }
-
-    /** Bounded sequential ranges on the same representation; resume across attempts requires a strong ETag. */
-    private suspend fun transfer(dir: File, track: Track, progress: suspend (Long, Long) -> Unit): Long {
-        val final = File(dir, track.name + ".media")
-        val part = File(dir, track.name + ".part")
-        val meta = File(dir, track.name + ".json")
-        val previous = runCatching { JSONObject(meta.readText()) }.getOrNull()
-        val previousKey = previous?.optString("key")
-        val previousTotal = previous?.optLong("total") ?: 0L
-        var validator = strongDownloadEtag(previous?.optString("etag"))
-        if (previousKey == track.key && previousTotal in 1..MAX_TRACK_BYTES && final.isFile && final.length() == previousTotal) return previousTotal
-        if (final.exists() && !final.delete()) throw IOException("old track")
-        var written = if (previousKey == track.key && validator != null && previousTotal in 1..MAX_TRACK_BYTES &&
-            part.length() in 1 until previousTotal) part.length() else 0L
-        var total = if (written > 0L) previousTotal else 0L
-        if (written == 0L) { part.delete(); meta.delete(); validator = null }
-        var fullOnly = false
-        var restarted = false
-        val buffer = ByteArray(128 * 1024)
-        java.io.RandomAccessFile(part, "rw").use { output ->
-            output.setLength(written)
-            while (total == 0L || written < total) {
-                currentCoroutineContext().ensureActive()
-                val start = written
-                val end = if (total > 0L) minOf(total - 1, start + DOWNLOAD_RANGE_BYTES - 1) else start + DOWNLOAD_RANGE_BYTES - 1
-                request(track.url, if (fullOnly) null else start, if (fullOnly) null else end, validator).use { response ->
-                    val code = response.code
-                    if (!fullOnly && start == 0L && (code == 400 || code == 416)) {
-                        // Some origins do not accept range requests. Try ordinary streaming once.
-                        fullOnly = true
-                    } else {
-                        val body = response.body ?: throw IOException("empty response")
-                        val type = response.header("Content-Type").orEmpty().substringBefore(";").trim().lowercase(java.util.Locale.ROOT)
-                        if (type.isNotEmpty() && !type.startsWith("video/") && !type.startsWith("audio/") && type != "application/octet-stream")
-                            throw Unsupported()
-                        if (response.header("Content-Encoding")?.lowercase(java.util.Locale.ROOT) !in setOf(null, "identity"))
-                            throw IOException("unexpected encoding")
-                        val tag = strongDownloadEtag(response.header("ETag"))
-                        val length = body.contentLength()
-                        val responseEnd: Long
-                        if (code == 206 && !fullOnly) {
-                            val range = checkedDownloadRange(response.header("Content-Range"), start, end, length, total, MAX_TRACK_BYTES)
-                            if (range == null || (start > 0L && validator != tag)) {
-                                output.setLength(0); meta.delete()
-                                throw IOException("range or validator changed")
-                            }
-                            total = range.total
-                            responseEnd = range.end + 1
-                        } else if (code == 200) {
-                            if (length !in 1..MAX_TRACK_BYTES) throw Unsupported()
-                            if (start > 0L) {
-                                if (restarted) throw IOException("range ignored repeatedly")
-                                restarted = true
-                                output.setLength(0); written = 0L
-                            }
-                            total = length
-                            responseEnd = total
-                            fullOnly = true
-                        } else throw IOException("HTTP $code")
-                        if (dir.usableSpace < total - written + 64L * 1024 * 1024) throw NoSpace()
-                        if (written == 0L) {
-                            validator = tag
-                            meta.writeText(JSONObject().put("key", track.key).put("total", total).put("etag", tag ?: "").toString())
-                        }
-                        output.seek(written)
-                        body.byteStream().use { input ->
-                            while (written < responseEnd) {
-                                currentCoroutineContext().ensureActive()
-                                val n = input.read(buffer, 0, minOf(buffer.size.toLong(), responseEnd - written).toInt())
-                                if (n < 0) throw IOException("incomplete range")
-                                if (n == 0) continue
-                                output.write(buffer, 0, n)
-                                written += n
-                                progress(written, total)
-                            }
-                            if (input.read() != -1) throw IOException("range exceeds declared length")
-                        }
-                    }
-                }
-            }
-            output.fd.sync()
-        }
-        if (written != total || part.length() != total) throw IOException("incomplete")
-        Files.move(part.toPath(), final.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        return total
     }
 
     private fun foreground(row: OfflineEntry, bytes: Long, total: Long): ForegroundInfo {
@@ -252,7 +159,6 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
     companion object {
         private const val CHANNEL = "yt-downloads"
-        private const val MAX_TRACK_BYTES = 4L * 1024 * 1024 * 1024
         private val serial = Mutex()
         private val client = OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false)

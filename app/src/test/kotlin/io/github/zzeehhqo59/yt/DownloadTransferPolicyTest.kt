@@ -20,7 +20,7 @@ class DownloadTransferPolicyTest {
         assertEquals("\"abc\"", strongDownloadEtag("\"abc\""))
     }
     @Test fun estimatesOnlyKnownRemainingBytes() {
-        assertEquals(3L, remainingSeconds(10, 35, 10))
+        assertEquals(3L, requireNotNull(remainingSeconds(10, 35, 10)))
         assertNull(remainingSeconds(10, 0, 10))
         assertNull(remainingSeconds(10, 35, 0))
     }

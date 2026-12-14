@@ -149,7 +149,11 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 // If the first source only returns previously seen clips, try distinct sources before declaring an empty page.
                 val alternatives = queries.indices.map { queries[Math.floorMod(turn + it, queries.size)] }
                     .filterNot { it == query }.take(3)
-                fun available(): Int = ShortsRanker.diverseCount(candidates.values.toList(), mutable.value.items)
+                suspend fun available(): Int {
+                    val pending = candidates.values.toList()
+                    val previous = mutable.value.items
+                    return withContext(Dispatchers.Default) { ShortsRanker.diverseCount(pending, previous) }
+                }
                 for (alternate in alternatives) {
                     if (!proceed || newCandidateCount(available(), mutable.value.items.size, originalCount) >= 18) break
                     proceed = request {

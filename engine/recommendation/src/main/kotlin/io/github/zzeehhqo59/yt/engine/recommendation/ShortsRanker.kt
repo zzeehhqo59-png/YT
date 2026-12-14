@@ -58,7 +58,8 @@ object ShortsRanker {
         val pool = ordered.toMutableList()
         val result = mutableListOf<VideoSummary>()
         val recent = ArrayDeque(previous.takeLast(9))
-        fun matches(a: VideoSummary, b: VideoSummary): Boolean = a.channelKeys().any { it in b.channelKeys() }
+        val keys = (ordered + recent).associate { it.id to it.channelKeys() }
+        fun matches(a: VideoSummary, b: VideoSummary): Boolean = keys.getValue(a.id).any { it in keys.getValue(b.id) }
         while (pool.isNotEmpty()) {
             fun eligible(v: VideoSummary, gap: Int, cap: Boolean): Boolean =
                 recent.takeLast(gap).none { matches(v, it) } &&
