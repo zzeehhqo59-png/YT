@@ -36,6 +36,7 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     private val pages = PageRegistry()
     private val commentPages = PageRegistry(capacity = 600)
     private val mutex = Mutex()
+    private val playbackWaiting = java.util.concurrent.atomic.AtomicInteger(0)
     private val service by lazy {
         NewPipe.init(HttpDownloader(), org.schabi.newpipe.extractor.localization.Localization.DEFAULT,
             org.schabi.newpipe.extractor.localization.ContentCountry("TH"))
@@ -127,7 +128,7 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
         mapper.summary(StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url))
     }
 
-    override suspend fun playback(videoId: String): PlaybackPlan = runProvider {
+    override suspend fun playback(videoId: String): PlaybackPlan = runProvider(priority = true) {
         val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
         val plan = StreamMapper.plan(info, mapper.summary(info))
         PlaybackPlan(plan.video, plan.options, mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId },
@@ -209,7 +210,17 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
         return VideoPage(videos, pages.issue(scope, result.nextPage))
     }
 
-    private suspend fun <T> runProvider(block: () -> T): T = mutex.withLock {
+    private suspend fun <T> runProvider(priority: Boolean = false, block: () -> T): T {
+        if (priority) playbackWaiting.incrementAndGet()
+        try {
+            // Keep NewPipe globally serialized, but let queued playback jump discovery requests.
+            while (true) {
+                if ((priority || playbackWaiting.get() == 0) && mutex.tryLock()) break
+                kotlinx.coroutines.delay(25)
+            }
+        } finally { if (priority) playbackWaiting.decrementAndGet() }
+        try {
+            return
         withContext(Dispatchers.IO) {
             try {
                 block()
@@ -230,5 +241,6 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
                 throw ExtractionFailure(FailureKind.NETWORK, error)
             }
         }
+        } finally { mutex.unlock() }
     }
 }
