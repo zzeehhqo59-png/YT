@@ -37,6 +37,7 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
     private val exploration = intPreferencesKey("exploration_percent")
     private val refreshAt = longPreferencesKey("refresh_feed_at")
     private val shortTermReset = longPreferencesKey("short_term_reset_at")
+    private val hiddenFeedTopics = stringSetPreferencesKey("hidden_feed_topics")
     private val mutable = MutableStateFlow<RecommendationSettings?>(null)
     val state = mutable.asStateFlow()
     private val failure = MutableStateFlow(false)
@@ -61,7 +62,7 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
                     p[hidden].orEmpty(), p[blocked].orEmpty(), decode(p[watch].orEmpty()), decodeShorts(p[shorts].orEmpty()),
                     LearningCodec.decodeVideos(p[learned].orEmpty()), LearningCodec.decodeSearches(p[queries].orEmpty()), p[migrated] == true,
                     p[avoidRepeat] ?: true, p[repeatDays]?.takeIf { it in listOf(0, 7, 30, 90, 365) } ?: 0,
-                    (p[exploration] ?: 35).coerceIn(0, 100), p[refreshAt] ?: 0L, p[shortTermReset] ?: 0L)
+                    (p[exploration] ?: 35).coerceIn(0, 100), p[refreshAt] ?: 0L, p[shortTermReset] ?: 0L, p[hiddenFeedTopics].orEmpty().intersect(OPTIONAL_FEED_TOPICS))
             }
         }
         scope.launch {
@@ -94,6 +95,13 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
     fun setRepeatDays(value: Int) = submit {
         require(value in listOf(0, 7, 30, 90, 365))
         data.edit { it[repeatDays] = value }
+    }
+    fun setFeedTopicVisible(topic: String, visible: Boolean) = submit {
+        require(topic in OPTIONAL_FEED_TOPICS)
+        data.edit { p ->
+            val old = p[hiddenFeedTopics].orEmpty()
+            p[hiddenFeedTopics] = if (visible) old - topic else old + topic
+        }
     }
     fun setExploration(value: Int) = submit { data.edit { it[exploration] = value.coerceIn(0, 100) } }
     fun refreshRecommendations() = submit { data.edit { it[refreshAt] = System.currentTimeMillis() } }
@@ -279,3 +287,5 @@ class RecommendationStore(context: Context, private val diagnostics: DiagnosticS
         if (ms <= 0 || duration <= 0 || ms > duration || at <= 0) null else parts[0] to WatchEvidence(ms, duration, at)
     }.toMap()
 }
+
+private val OPTIONAL_FEED_TOPICS = setOf("DISCOVER", "MUSIC", "TECH", "FOOD", "TRAVEL", "GAMING")
