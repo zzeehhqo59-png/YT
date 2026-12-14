@@ -90,23 +90,57 @@ internal fun PlaybackDefaultsControls(watch: WatchViewModel) {
 
 @Composable
 internal fun QualityAndDataControls(watch: WatchViewModel) {
-    val quality by watch.defaultQuality.collectAsStateWithLifecycle()
-    val state by watch.state.collectAsStateWithLifecycle()
     val prefs by watch.advanced.collectAsStateWithLifecycle()
     val failed by watch.advancedError.collectAsStateWithLifecycle()
     val thai = LocalConfiguration.current.locales[0].language == "th"
-    val qualities = (listOf<Int?>(null) + PlaybackPreferences.DEFAULT_QUALITIES + listOf(quality)).distinct()
-    SettingsChoice(if (thai) "คุณภาพวิดีโอเริ่มต้น" else "Default video quality",
-        if (thai) "ใช้คุณภาพที่มีจริง หากไม่มีจะเลือกคุณภาพที่เหมาะสม" else "Use the requested resolution when available, otherwise a supported fallback.",
-        quality, qualities, { it?.let { height -> "${height}p" } ?: if (thai) "อัตโนมัติ" else "Auto" },
-        change = watch::setDefaultQuality)
-    SettingsToggle(if (thai) "เตรียมคลิปถัดไปล่วงหน้า" else "Prefetch next video",
-        if (thai) "เตรียมข้อมูลสตรีมของ Shorts และคลิปถัดไป ปิดเพื่อลดคำขอเครือข่าย" else "Prepare the next Shorts or queue stream plan. Turn off to reduce network requests.",
-        prefs.prefetch) { watch.setAdvanced(watch.advanced.value.copy(prefetch = it)) }
-    Text(if (thai) "คุณภาพเป็นความต้องการ ไม่ใช่การรับประกันความละเอียดหรือปริมาณเน็ตที่ใช้"
-        else "Quality is a preference, not a guaranteed resolution or data cap.",
+    val modes = listOf(0, -1, -2) + PlaybackPreferences.DEFAULT_QUALITIES
+    val label: (Int) -> String = { when (it) {
+        0 -> if (thai) "อัตโนมัติ" else "Auto"
+        -1 -> if (thai) "คุณภาพสูง" else "Higher quality"
+        -2 -> if (thai) "ประหยัดข้อมูล" else "Data saver"
+        else -> "${it}p"
+    } }
+    Text(if (thai) "วิดีโอทั่วไป" else "Videos", style = MaterialTheme.typography.titleMedium)
+    SettingsChoice(if (thai) "เมื่อใช้ Wi-Fi" else "On Wi-Fi", if (thai) "คุณภาพสำหรับวิดีโอทั่วไป" else "Normal video quality",
+        prefs.videoWifi, modes + prefs.videoWifi, label) { watch.setAdvanced(watch.advanced.value.copy(videoWifi = it)) }
+    SettingsChoice(if (thai) "เมื่อใช้เน็ตมือถือ" else "On mobile data", if (thai) "รวมเครือข่ายที่ไม่ใช่ Wi-Fi" else "Includes non-Wi-Fi networks",
+        prefs.videoMobile, modes + prefs.videoMobile, label) { watch.setAdvanced(watch.advanced.value.copy(videoMobile = it)) }
+    HorizontalDivider()
+    Text("Shorts", style = MaterialTheme.typography.titleMedium)
+    SettingsChoice(if (thai) "เมื่อใช้ Wi-Fi" else "On Wi-Fi", if (thai) "Auto เริ่มต้นไม่เกิน 720p เมื่อมีสตรีมที่รองรับ" else "Auto targets up to 720p where available",
+        prefs.shortsWifi, modes + prefs.shortsWifi, label) { watch.setAdvanced(watch.advanced.value.copy(shortsWifi = it)) }
+    SettingsChoice(if (thai) "เมื่อใช้เน็ตมือถือ" else "On mobile data", if (thai) "Auto เริ่มต้นไม่เกิน 480p เมื่อมีสตรีมที่รองรับ" else "Auto targets up to 480p where available",
+        prefs.shortsMobile, modes + prefs.shortsMobile, label) { watch.setAdvanced(watch.advanced.value.copy(shortsMobile = it)) }
+    Text(if (thai) "ใช้คุณภาพที่สตรีมรองรับจริง การเลือกในตัวเล่นมีผลเฉพาะคลิปนั้น เมื่อเปลี่ยนเครือข่าย สตรีมแบบปรับคุณภาพจะปรับเพดานอัตโนมัติ ส่วนสตรีมแบบคงที่จะใช้ค่าใหม่ในคลิปถัดไป"
+        else "Actual quality depends on available streams. Player overrides are per video. Adaptive streams update their cap on network changes; fixed streams use the new policy on the next video.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (state.qualitySaveFailed || failed) Text(if (thai) "บันทึกการตั้งค่าไม่สำเร็จ" else "Could not save settings", color = MaterialTheme.colorScheme.error)
+    if (failed) Text(if (thai) "บันทึกการตั้งค่าไม่สำเร็จ" else "Could not save settings", color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+internal fun ShortsPerformanceControls(watch: WatchViewModel) {
+    val prefs by watch.advanced.collectAsStateWithLifecycle()
+    val failed by watch.advancedError.collectAsStateWithLifecycle()
+    val thai = LocalConfiguration.current.locales[0].language == "th"
+    SettingsToggle(if (thai) "เตรียมคลิปล่วงหน้า" else "Prefetch",
+        if (thai) "ปิดเพื่อหยุดคำขอล่วงหน้าใน Shorts และคิววิดีโอ" else "Disable speculative requests in Shorts and the video queue.",
+        prefs.prefetch) { watch.setAdvanced(watch.advanced.value.copy(prefetch = it)) }
+    val modes = listOf(0, 1, 2)
+    val label: (Int) -> String = { when (it) {
+        0 -> if (thai) "ประหยัดเน็ต" else "Data saver"
+        1 -> if (thai) "สมดุล" else "Balanced"
+        else -> if (thai) "เน้นความเร็ว" else "Fast"
+    } }
+    SettingsChoice(if (thai) "การโหลดล่วงหน้าบน Wi-Fi" else "Wi-Fi preload",
+        if (thai) "เลือกจำนวนคลิปและข้อมูลเริ่มต้นที่เตรียมไว้" else "Control plan count and startup byte warmup.",
+        prefs.shortsWifiPreload, modes, label, enabled = prefs.prefetch) { watch.setAdvanced(watch.advanced.value.copy(shortsWifiPreload = it)) }
+    SettingsChoice(if (thai) "การโหลดล่วงหน้าบนเน็ตมือถือ" else "Mobile preload",
+        if (thai) "จำกัดข้อมูลเมื่อใช้แพ็กเกจมือถือ" else "Limit extra transfer on mobile networks.",
+        prefs.shortsMobilePreload, modes, label, enabled = prefs.prefetch) { watch.setAdvanced(watch.advanced.value.copy(shortsMobilePreload = it)) }
+    Text(if (thai) "ประหยัด: ข้อมูล 1 คลิป • สมดุล: ข้อมูล 2 คลิปและไบต์เริ่มต้น 1 คลิป • เร็ว: ข้อมูล 3 คลิปและไบต์เริ่มต้น 2 คลิป (เฉพาะสตรีมที่รองรับ)"
+        else "Saver: 1 plan. Balanced: 2 plans and 1 startup range. Fast: 3 plans and 2 startup ranges (supported streams only).",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (failed) Text(if (thai) "บันทึกการตั้งค่าไม่สำเร็จ" else "Could not save settings", color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
