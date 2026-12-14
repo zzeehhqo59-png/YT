@@ -22,6 +22,10 @@ internal object ShortStartupCache {
     private const val CAPACITY = 24L * 1024 * 1024
     @Volatile private var cache: SimpleCache? = null
     private val worker = Dispatchers.IO.limitedParallelism(1)
+    private val keyFactory = androidx.media3.datasource.cache.CacheKeyFactory { spec ->
+        java.security.MessageDigest.getInstance("SHA-256").digest(spec.uri.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
     private fun upstream() = DefaultHttpDataSource.Factory().setConnectTimeoutMs(4_000).setReadTimeoutMs(5_000)
         .setAllowCrossProtocolRedirects(false).setUserAgent("YT/0.3 Android")
 
@@ -31,7 +35,7 @@ internal object ShortStartupCache {
             .also { cache = it }
     }
     fun reader(upstream: DataSource.Factory): DataSource.Factory? = cache?.let {
-        CacheDataSource.Factory().setCache(it).setUpstreamDataSourceFactory(upstream)
+        CacheDataSource.Factory().setCache(it).setCacheKeyFactory(keyFactory).setUpstreamDataSourceFactory(upstream)
             .setCacheWriteDataSinkFactory(null).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
     private fun allowed(url: String): Boolean {
@@ -48,7 +52,7 @@ internal object ShortStartupCache {
             for ((url, bytes) in urls) {
                 ensureActive()
                 if (!allowed(url)) continue
-                val source = CacheDataSource.Factory().setCache(store).setUpstreamDataSourceFactory(upstream())
+                val source = CacheDataSource.Factory().setCache(store).setCacheKeyFactory(keyFactory).setUpstreamDataSourceFactory(upstream())
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource()
                 val writer = CacheWriter(source, DataSpec.Builder().setUri(url).setLength(bytes).build(), null, null)
                 // Interrupt bounded IO when promoted, swiped away or sent to background.
