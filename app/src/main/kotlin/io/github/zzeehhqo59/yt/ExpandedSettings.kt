@@ -241,6 +241,7 @@ internal fun DownloadSettingsControls(store: OfflineStore) {
     val wifi by store.wifiOnly.collectAsStateWithLifecycle()
     val rows by store.state.collectAsStateWithLifecycle()
     val folder by store.recoveryFolder.collectAsStateWithLifecycle()
+    val recoveryIssues by store.recoveryIssues.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val thai = LocalConfiguration.current.locales[0].language == "th"
     var busy by remember { mutableStateOf(false) }
@@ -281,11 +282,14 @@ internal fun DownloadSettingsControls(store: OfflineStore) {
         Text(if (thai) "สแกนและย้ายไฟล์เดิม" else "Scan and migrate existing downloads")
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    val archived = rows.count { it.status == OfflineStatus.COMPLETE && it.shared != null }
+    val archived = rows.count { it.status == OfflineStatus.COMPLETE && it.shared != null && store.option(it) != null }
+    val unavailable = rows.count { it.shared != null && store.option(it) == null }
     val localOnly = rows.count { it.status == OfflineStatus.COMPLETE && it.shared == null }
     Text(if (thai) "กู้คืนได้ $archived รายการ · ยังอยู่เฉพาะในแอป $localOnly รายการ"
         else "$archived recoverable · $localOnly app-only", style = MaterialTheme.typography.bodySmall)
-    if (localOnly > 0) Text(if (thai) "อย่าถอนการติดตั้งจนกว่าจะย้ายไฟล์เดิมครบ" else "Do not uninstall until migration is complete.",
+    if (unavailable > 0 || recoveryIssues > 0) Text(if (thai) "มีไฟล์ที่เข้าถึงหรือตรวจสอบไม่ได้ ($unavailable รายการ · ปัญหาการสแกน $recoveryIssues) ให้คืนสิทธิ์หรือสแกนอีกครั้งก่อนถอนแอป"
+        else "Some archives could not be accessed or verified ($unavailable entries; $recoveryIssues scan issues). Restore permission or rescan before uninstalling.", color = MaterialTheme.colorScheme.error)
+    if (localOnly > 0 || unavailable > 0 || recoveryIssues > 0) Text(if (thai) "อย่าถอนการติดตั้งจนกว่าจะย้ายและตรวจไฟล์เดิมครบ" else "Do not uninstall until migration and verification are complete.",
         color = MaterialTheme.colorScheme.error)
     val complete = rows.count { it.status == OfflineStatus.COMPLETE }
     val bytes = rows.sumOf { it.bytes.coerceAtLeast(0) }

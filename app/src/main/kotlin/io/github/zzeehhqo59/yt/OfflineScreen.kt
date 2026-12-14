@@ -11,6 +11,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,6 +50,30 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
     var busy by remember(videos) { mutableStateOf(false) }
     var error by remember(videos) { mutableStateOf(false) }
     var retry by remember(videos) { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val permissionPrefs = remember(context) { context.getSharedPreferences("yt_download_notifications", android.content.Context.MODE_PRIVATE) }
+    fun canNotify() = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    var notificationAllowed by remember { mutableStateOf(canNotify()) }
+    var pendingChoice by remember { mutableStateOf<OfflineChoice?>(null) }
+    fun submit(choice: OfflineChoice) {
+        busy = true
+        scope.launch {
+            try { queued(store.enqueue(valid, choice, wifi)); close() }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { error = true }
+            finally { busy = false }
+        }
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationAllowed = granted
+        val choice = pendingChoice
+        pendingChoice = null
+        if (choice != null) submit(choice) else busy = false
+    }
+    LifecycleStartEffect(context) {
+        notificationAllowed = canNotify()
+        onStopOrDispose { }
+    }
     LaunchedEffect(videos, retry, protected) {
         loading = true; error = false; selected = null
         if (!protected) { choices = emptyList(); loading = false; return@LaunchedEffect }
@@ -80,11 +111,20 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
                         Text(if (choice.audioOnly) if (thai) "เฉพาะเสียง" else "Audio only" else "${choice.height}p")
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (thai) "เฉพาะ Wi-Fi ที่ไม่คิดค่าบริการ" else "Unmetered Wi-Fi only", Modifier.weight(1f))
-                    Switch(checked = wifi, enabled = !busy, onCheckedChange = { value ->
-                        scope.launch { try { store.setWifi(value) } catch (e: CancellationException) { throw e } catch (_: Exception) { error = true } }
-                    })
+                if (wifi) Text(if (thai) "ดาวน์โหลดผ่าน Wi-Fi ตามการตั้งค่า" else "Wi-Fi only, as configured in Settings.", style = MaterialTheme.typography.bodySmall)
+                if (!notificationAllowed) {
+                    Text(if (thai) "เปิดการแจ้งเตือนเพื่อดูความคืบหน้าแม้ปิดหน้าจอ ไม่อนุญาตก็ยังดาวน์โหลดได้"
+                        else "Allow notifications to see download progress outside the app. Downloads still work without permission.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(enabled = !busy, onClick = {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            permissionPrefs.edit().putBoolean("requested", true).apply()
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }) { Text(if (thai) "ขอสิทธิ์แจ้งเตือน" else "Allow notifications") }
+                    TextButton(enabled = !busy, onClick = {
+                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                    }) { Text(if (thai) "ตั้งค่าการแจ้งเตือน" else "Notification settings") }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = accepted, onCheckedChange = { accepted = it }, enabled = !busy)
@@ -97,13 +137,12 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
         confirmButton = {
             TextButton(enabled = protected && selected != null && accepted && !loading && !busy && !error, onClick = {
                 val choice = selected ?: return@TextButton
-                busy = true
-                scope.launch {
-                    try { queued(store.enqueue(valid, choice, wifi)); close() }
-                    catch (cancel: CancellationException) { throw cancel }
-                    catch (_: Exception) { error = true }
-                    finally { busy = false }
-                }
+                if (Build.VERSION.SDK_INT >= 33 && !canNotify() && !permissionPrefs.getBoolean("requested", false)) {
+                    pendingChoice = choice
+                    busy = true
+                    permissionPrefs.edit().putBoolean("requested", true).apply()
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else submit(choice)
             }) { Text(if (thai) "ดาวน์โหลด" else "Download") }
         },
         dismissButton = { TextButton(onClick = close, enabled = !busy) { Text(if (thai) "ยกเลิก" else "Cancel") } })
@@ -175,6 +214,8 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                                 "unsupported" -> if (thai) "ไม่รองรับสตรีมนี้" else "Unsupported stream"
                                 "space" -> if (thai) "พื้นที่ไม่เพียงพอ" else "Insufficient space"
                                 "missing" -> if (thai) "ไม่พบไฟล์เดิม · ตรวจโฟลเดอร์กู้คืน" else "Files missing · check recovery folder"
+                                "unverified" -> if (thai) "ตรวจสอบไฟล์ไม่สำเร็จ · สแกนอีกครั้ง" else "Archive verification failed · rescan"
+                                "foreground" -> if (thai) "เริ่มดาวน์โหลดเบื้องหลังไม่ได้ · ลองใหม่" else "Cannot start background download · retry"
                                 else -> if (thai) "ดาวน์โหลดไม่สำเร็จ" else "Download failed"
                             }
                             OfflineStatus.DELETING -> if (thai) "กำลังลบ" else "Deleting"
@@ -204,8 +245,17 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
     }
     remove?.let { row -> AlertDialog(onDismissRequest = { remove = null },
         title = { Text(if (thai) "ลบดาวน์โหลด?" else "Delete download?") },
-        text = { Text(row.video.title) },
-        confirmButton = { TextButton(onClick = { remove = null; action { store.remove(row.video.id) } }) { Text(if (thai) "ลบ" else "Delete") } },
+        text = { Column {
+            Text(row.video.title)
+            if (row.shared != null) Text(if (thai) "หากโฟลเดอร์หายหรือไม่ได้รับสิทธิ์ สามารถยกเลิกการเชื่อมโยงโดยไม่ลบไฟล์จริง"
+                else "If the folder is missing or inaccessible, detach the record without deleting the media.")
+        } },
+        confirmButton = { Column {
+            TextButton(onClick = { remove = null; action { store.remove(row.video.id) } }) { Text(if (thai) "ลบไฟล์" else "Delete files") }
+            if (row.shared != null) TextButton(onClick = { remove = null; action { store.detach(row.video.id) } }) {
+                Text(if (thai) "ยกเลิกการเชื่อมโยงเท่านั้น" else "Detach record only")
+            }
+        } },
         dismissButton = { TextButton(onClick = { remove = null }) { Text(if (thai) "ยกเลิก" else "Cancel") } }) }
 }
 
