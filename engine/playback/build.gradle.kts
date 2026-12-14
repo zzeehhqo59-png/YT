@@ -19,5 +19,7 @@ dependencies {
     api(libs.media3.exoplayer)
     implementation(libs.media3.hls)
     implementation(libs.media3.dash)
+    implementation("androidx.media3:media3-database:${libs.versions.media3.get()}")
+    implementation(libs.coroutines.core)
     testImplementation(libs.junit)
 }
