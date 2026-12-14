@@ -132,7 +132,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         if: '!inputs.source_run_id'
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.10.2'
       - uses: android-actions/setup-android@v3
         if: '!inputs.source_run_id'
         with:

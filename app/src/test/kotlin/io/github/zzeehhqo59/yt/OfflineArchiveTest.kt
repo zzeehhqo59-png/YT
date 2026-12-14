@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OfflineArchiveTest {
+    @Test fun checksumFieldsAreStrict() {
+        assertTrue(validArchiveHash(0, ""))
+        assertTrue(validArchiveHash(100, "a".repeat(64)))
+        assertFalse(validArchiveHash(0, "a".repeat(64)))
+        assertFalse(validArchiveHash(1, "g".repeat(64)))
+        assertFalse(validArchiveHash(1, ""))
+        assertFalse(validArchiveHash(-1, ""))
+    }
+    @Test fun recoveredArtworkAndChannelUrlsAreConstrained() {
+        assertTrue(safeOfflineUrl("https://i.ytimg.com/vi/12345678901/hqdefault.jpg", false))
+        assertTrue(safeOfflineUrl("https://www.youtube.com/@example", true))
+        assertFalse(safeOfflineUrl("https://ytimg.com.example.org/a", false))
+        assertFalse(safeOfflineUrl("https://example.org/track", false))
+        assertFalse(safeOfflineUrl("file:///data/local/tmp/x", false))
+        assertFalse(safeOfflineUrl("https://www.youtube.com@evil.example/@name", true))
+    }
     @Test fun acceptsCompleteProgressiveMergedAndAudio() {
         assertTrue(validArchiveTracks(false, false, 100, 0, 100))
         assertTrue(validArchiveTracks(false, true, 100, 50, 150))

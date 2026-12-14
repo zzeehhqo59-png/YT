@@ -13,7 +13,7 @@ concurrency:
 jobs:
   foundation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,7 +24,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.10.2'
       - name: Set up Android SDK and command-line tools
         uses: android-actions/setup-android@v3
         with:
@@ -48,6 +48,22 @@ jobs:
             tasks+=(lintRelease assembleRelease)
           fi
           gradle --no-daemon --stacktrace "${tasks[@]}"
+      - name: Verify tracked Room schemas
+        run: git diff --exit-code -- core/database/schemas
+      - name: Enable KVM for Android instrumentation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Room migrations and backup tests on Android
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2, pinned
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: gradle --no-daemon :core:database:connectedDebugAndroidTest
       - name: Package tested unsigned release
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         shell: bash
@@ -82,6 +98,8 @@ jobs:
             **/build/reports/tests/**
             **/build/reports/lint-results*.html
             **/build/test-results/**
+            **/build/outputs/androidTest-results/**
+            **/build/reports/androidTests/**
           if-no-files-found: warn
           retention-days: 7
 

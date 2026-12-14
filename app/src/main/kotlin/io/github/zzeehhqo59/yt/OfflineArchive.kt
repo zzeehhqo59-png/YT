@@ -18,6 +18,7 @@ import java.util.UUID
 internal data class SharedOfflineFiles(val tree: String, val directory: String,
                                       val video: String?, val audio: String?)
 internal data class ArchivedOffline(val metadata: JSONObject, val files: SharedOfflineFiles, val created: Long)
+internal data class ArchiveScan(val records: List<ArchivedOffline>, val unverified: Set<String>, val contentsVerified: Boolean, val omitted: Set<String>)
 
 /** Local SAF documents only. A record is published last, after both media tracks are verified. */
 internal class OfflineArchive(context: Context) {
@@ -65,47 +66,108 @@ internal class OfflineArchive(context: Context) {
             }
             output.toByteArray()
         } ?: throw IOException("Cannot read record")
-        return JSONObject(bytes.toString(Charsets.UTF_8))
+        val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (ch in text) {
+            require(ch != '\u0000')
+            if (quoted) {
+                if (escaped) escaped = false else if (ch == '\\') escaped = true else if (ch == '"') quoted = false
+            } else when (ch) {
+                '"' -> quoted = true
+                '{', '[' -> { depth++; require(depth <= 12) }
+                '}', ']' -> { depth--; require(depth >= 0) }
+                '\'', '/', '#' -> error("Invalid JSON")
+            }
+        }
+        require(depth == 0 && !quoted)
+        return JSONObject(text)
     }
 
-    private fun record(tree: Uri, directory: Doc): ArchivedOffline? {
+    private suspend fun record(tree: Uri, directory: Doc, verifyContents: Boolean = false): ArchivedOffline? {
         val match = DIRECTORY.matchEntire(directory.name) ?: return null
         val docs = children(tree, directory.uri)
-        val manifest = docs.singleOrNull { it.name == "entry.json" && it.size in 1L..65_536L } ?: return null
+        val manifest = docs.singleOrNull { it.name == "entry.json" && it.mime != Document.MIME_TYPE_DIR && it.size in 1L..65_536L } ?: return null
         val json = try { readMetadata(manifest.uri) }
         catch (_: org.json.JSONException) { return null }
         catch (_: IllegalArgumentException) { return null }
-        if (json.optInt("schema") != 1) return null
+        val schema = json.optInt("schema")
+        if (schema !in 1..2) return null
         val entry = json.optJSONObject("entry") ?: return null
         if (entry.optString("id") != match.groupValues[1] || entry.optString("status") != "COMPLETE") return null
         val videoSize = json.optLong("videoBytes", -1)
         val audioSize = json.optLong("audioBytes", -1)
         if (!validArchiveTracks(entry.optBoolean("audio"), entry.optBoolean("merged"), videoSize, audioSize, entry.optLong("bytes"))) return null
-        val video = if (videoSize > 0) docs.singleOrNull { it.name == "video.bin" && it.size == videoSize } ?: return null else null
-        val audio = if (audioSize > 0) docs.singleOrNull { it.name == "audio.bin" && it.size == audioSize } ?: return null else null
+        val video = if (videoSize > 0) docs.singleOrNull { it.name == "video.bin" && it.mime != Document.MIME_TYPE_DIR && it.size == videoSize } ?: return null else null
+        val audio = if (audioSize > 0) docs.singleOrNull { it.name == "audio.bin" && it.mime != Document.MIME_TYPE_DIR && it.size == audioSize } ?: return null else null
+        if (schema == 2) {
+            val videoHash = json.optString("videoSha256")
+            val audioHash = json.optString("audioSha256")
+            if (!validArchiveHash(videoSize, videoHash) || !validArchiveHash(audioSize, audioHash)) return null
+            if (verifyContents && ((video != null && digest(video.uri, videoSize) != videoHash) ||
+                        (audio != null && digest(audio.uri, audioSize) != audioHash))) return null
+        }
         return ArchivedOffline(entry, SharedOfflineFiles(tree.toString(), directory.uri.toString(),
             video?.uri?.toString(), audio?.uri?.toString()), json.optLong("created"))
     }
 
-    suspend fun scan(tree: Uri): List<ArchivedOffline> {
+    suspend fun scan(tree: Uri, verifyContents: Boolean = false): ArchiveScan {
         check(granted(tree))
         val output = mutableListOf<ArchivedOffline>()
+        val unverified = mutableSetOf<String>()
         for (directory in children(tree, root(tree))) {
             currentCoroutineContext().ensureActive()
-            if (directory.mime != Document.MIME_TYPE_DIR || !DIRECTORY.matches(directory.name)) continue
-            record(tree, directory)?.let { output.add(it) }
+            if (directory.mime != Document.MIME_TYPE_DIR) continue
+            val id = DIRECTORY.matchEntire(directory.name)?.groupValues?.get(1) ?: continue
+            try {
+                val item = record(tree, directory, verifyContents)
+                if (item == null) unverified.add(id) else output.add(item)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { unverified.add(id) }
         }
-        return output.sortedByDescending { it.created }.distinctBy { it.metadata.optString("id") }.take(500)
+        check(granted(tree))
+        val unique = output.sortedByDescending { it.created }.distinctBy { it.metadata.optString("id") }
+        return ArchiveScan(unique.take(500), unverified, verifyContents, unique.drop(500).mapTo(hashSetOf()) { it.metadata.optString("id") })
+    }
+
+    private suspend fun digest(uri: Uri, expected: Long): String =
+        (resolver.openInputStream(uri) ?: throw IOException("Cannot read media")).use { hashStream(it, expected) }
+
+    private suspend fun hashStream(input: java.io.InputStream, expected: Long): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(128 * 1024)
+        var total = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            check(total <= expected)
+            md.update(buffer, 0, count)
+        }
+        check(total == expected)
+        return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    suspend fun matchesLocal(files: SharedOfflineFiles, local: File): Boolean {
+        val tracks = listOfNotNull(files.video?.let { Uri.parse(it) to File(local, "video.media") },
+            files.audio?.let { Uri.parse(it) to File(local, "audio.media") })
+        return tracks.isNotEmpty() && tracks.all { (uri, file) ->
+            file.isFile && file.length() in 1..MAX_TRACK_BYTES &&
+                file.inputStream().use { hashStream(it, file.length()) } == digest(uri, file.length())
+        }
     }
 
     private fun create(parent: Uri, mime: String, name: String): Uri =
         DocumentsContract.createDocument(resolver, parent, mime, name) ?: throw IOException("Cannot create " + name)
 
-    private suspend fun copyTrack(directory: Uri, file: File, name: String): Long {
+    private suspend fun copyTrack(directory: Uri, file: File, name: String): Pair<Long, String> {
         val expected = file.length()
         require(file.isFile && expected in 1..MAX_TRACK_BYTES)
         val target = create(directory, "application/octet-stream", name)
         var copied = 0L
+        val md = java.security.MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             (resolver.openOutputStream(target, "w") ?: throw IOException("Cannot write media")).use { output ->
                 val buffer = ByteArray(128 * 1024)
@@ -114,6 +176,7 @@ internal class OfflineArchive(context: Context) {
                     val count = input.read(buffer)
                     if (count < 0) break
                     output.write(buffer, 0, count)
+                    md.update(buffer, 0, count)
                     copied += count
                     if (copied > expected) throw IOException("Media changed during archive")
                 }
@@ -121,7 +184,9 @@ internal class OfflineArchive(context: Context) {
             }
         }
         check(copied == expected)
-        return copied
+        val hash = md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        check(digest(target, expected) == hash) { "Archived track checksum mismatch" }
+        return copied to hash
     }
 
     suspend fun write(tree: Uri, entry: OfflineEntry, metadata: JSONObject, local: File): SharedOfflineFiles {
@@ -131,25 +196,26 @@ internal class OfflineArchive(context: Context) {
         // A crash after publishing a valid record must not create a second copy on retry.
         val sameId = children(tree, parent).filter {
             it.mime == Document.MIME_TYPE_DIR && DIRECTORY.matchEntire(it.name)?.groupValues?.get(1) == entry.video.id
-        }.mapNotNull { record(tree, it) }
+        }.mapNotNull { record(tree, it, verifyContents = true) }
         sameId.firstOrNull {
             it.metadata.optString("rev") == entry.revision && it.metadata.optLong("bytes") == entry.bytes &&
                 it.metadata.optBoolean("audio") == entry.choice.audioOnly && it.metadata.optBoolean("merged") == entry.merged
-        }?.let { return it.files }
+        }?.let { check(matchesLocal(it.files, local)); return it.files }
         check(sameId.isEmpty()) { "A different recovered copy already exists" }
         val name = "YT_" + entry.video.id + "_" + UUID.randomUUID().toString()
         val dir = create(parent, Document.MIME_TYPE_DIR, name)
         var completed = false
         try {
-            val video = if (!entry.choice.audioOnly) copyTrack(dir, File(local, "video.media"), "video.bin") else 0L
-            val audio = if (entry.choice.audioOnly || entry.merged) copyTrack(dir, File(local, "audio.media"), "audio.bin") else 0L
+            val (video, videoHash) = if (!entry.choice.audioOnly) copyTrack(dir, File(local, "video.media"), "video.bin") else (0L to "")
+            val (audio, audioHash) = if (entry.choice.audioOnly || entry.merged) copyTrack(dir, File(local, "audio.media"), "audio.bin") else (0L to "")
             check(validArchiveTracks(entry.choice.audioOnly, entry.merged, video, audio, entry.bytes))
             val docs = children(tree, dir)
             if (video > 0) check(docs.count { it.name == "video.bin" && it.size == video } == 1)
             if (audio > 0) check(docs.count { it.name == "audio.bin" && it.size == audio } == 1)
             currentCoroutineContext().ensureActive()
-            val json = JSONObject().put("schema", 1).put("created", System.currentTimeMillis())
+            val json = JSONObject().put("schema", 2).put("created", System.currentTimeMillis())
                 .put("entry", metadata).put("videoBytes", video).put("audioBytes", audio)
+                .put("videoSha256", videoHash).put("audioSha256", audioHash)
             val manifest = create(dir, "application/json", "entry.json")
             (resolver.openOutputStream(manifest, "w") ?: throw IOException("Cannot write record")).use {
                 it.write(json.toString().toByteArray(Charsets.UTF_8))
@@ -200,3 +266,6 @@ internal fun validArchiveTracks(audioOnly: Boolean, merged: Boolean, video: Long
         else -> video > 0 && audio == 0L
     }
 }
+
+internal fun validArchiveHash(size: Long, hash: String): Boolean =
+    if (size == 0L) hash.isEmpty() else size > 0 && hash.matches(Regex("[0-9a-f]{64}"))

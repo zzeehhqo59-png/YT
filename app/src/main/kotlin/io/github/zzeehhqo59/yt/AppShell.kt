@@ -194,7 +194,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     }
     fun openVideo(video: VideoSummary) {
         queueOpen = false
-        watch.open(video.id)
+        watch.open(video.id, video.isShort)
         if (mode != PlaybackPresentation.FULLSCREEN) presentation = PlaybackPresentation.WATCH.name
     }
     fun playAll(videos: List<VideoSummary>) {

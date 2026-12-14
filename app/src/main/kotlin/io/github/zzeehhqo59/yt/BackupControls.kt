@@ -58,6 +58,7 @@ internal fun BackupControls(loaded: Boolean, vm: BackupViewModel = viewModel()) 
             BackupMessage.EXPORTED -> R.string.backup_exported
             BackupMessage.IMPORTED -> R.string.backup_imported
             BackupMessage.EXPORT_FAILED -> R.string.backup_export_failed
+            BackupMessage.EXPORT_LIMIT -> R.string.backup_export_limit
             BackupMessage.INVALID_FILE -> R.string.backup_invalid
             BackupMessage.IMPORT_FAILED -> R.string.backup_import_failed
         }), color = if (message in setOf(BackupMessage.EXPORTED, BackupMessage.IMPORTED))

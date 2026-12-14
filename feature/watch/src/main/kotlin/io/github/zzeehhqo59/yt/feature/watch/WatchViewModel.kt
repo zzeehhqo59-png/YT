@@ -64,6 +64,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private val mutable = MutableStateFlow(WatchState())
     val state = mutable.asStateFlow()
     private var videoId: String? = null
+    private var knownShortForVideo = false
     private var offlinePlan: io.github.zzeehhqo59.yt.core.model.PlaybackPlan? = null
     private val playQueue = PlaybackQueue()
     private val offlineQueueOptions = mutableMapOf<String, PlaybackOption>()
@@ -92,7 +93,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     fun addToQueue(video: VideoSummary, next: Boolean = false) {
         if (shortMode || video.membersOnly) return
-        if (videoId == null) { open(video.id); return }
+        if (videoId == null) { open(video.id, video.isShort); return }
         if (playQueue.add(video, videoId, next)) { publishQueue(); prefetch.clear() }
     }
     fun removeFromQueue(id: String) { playQueue.remove(id); offlineQueueOptions.remove(id); publishQueue(); prefetch.clear() }
@@ -107,7 +108,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(offlineOption)), restore = false)
         } else {
             prefetch.retain(video.id)
-            startVideo(video.id, null, restore = false, keepAudioMode = true)
+            startVideo(video.id, null, restore = false, keepAudioMode = true, knownShort = video.isShort)
         }
     }
     fun next() {
@@ -120,7 +121,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(offlineOption)), restore = false)
         } else {
             prefetch.retain(video.id)
-            startVideo(video.id, null, restore = false, keepAudioMode = true)
+            startVideo(video.id, null, restore = false, keepAudioMode = true, knownShort = video.isShort)
         }
     }
     fun setAdvanced(value: AdvancedPlaybackPreferences) {
@@ -377,11 +378,16 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
     }
 
-    fun open(id: String) {
+    fun open(id: String) = open(id, false)
+
+    fun open(id: String, knownShort: Boolean) {
         clearQueue()
-        if (videoId == id && !shortMode && offlinePlan == null) return
+        if (videoId == id && !shortMode && offlinePlan == null) {
+            if (knownShort) { knownShortForVideo = true; mutable.update { it.copy(video = it.video?.copy(isShort = true)) } }
+            return
+        }
         prefetch.clear()
-        startVideo(id, null)
+        startVideo(id, null, knownShort = knownShort)
     }
 
     fun playAll(videos: List<io.github.zzeehhqo59.yt.core.model.VideoSummary>) {
@@ -391,7 +397,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         playQueue.replace(items.drop(1))
         publishQueue()
         prefetch.clear()
-        startVideo(items.first().id, null, restore = false)
+        startVideo(items.first().id, null, restore = false, knownShort = items.first().isShort)
     }
 
     fun openOffline(video: io.github.zzeehhqo59.yt.core.model.VideoSummary, option: PlaybackOption) {
@@ -454,7 +460,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     private fun startVideo(id: String, short: io.github.zzeehhqo59.yt.core.model.VideoSummary?,
                            offline: io.github.zzeehhqo59.yt.core.model.PlaybackPlan? = null, restore: Boolean = short == null,
-                           keepAudioMode: Boolean = false) {
+                           keepAudioMode: Boolean = false, knownShort: Boolean = false) {
         history.save(mutable.value.video)
         // Stop old media before switching the history identity or collecting new visit evidence.
         load?.cancel()
@@ -464,6 +470,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         shortMode = short != null
         player.repeatMode = if (shortMode) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         videoId = id
+        knownShortForVideo = knownShort || short?.isShort == true || offline?.video?.isShort == true
         manualQuality = false
         speedEditedForVideo = false
         resumeAfterConfiguration = false
@@ -492,6 +499,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         prefetch.clear()
         player.repeatMode = Player.REPEAT_MODE_OFF
         videoId = null
+        knownShortForVideo = false
         resumeAfterConfiguration = false
         offlinePlan = null
         clearQueue()
@@ -720,7 +728,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                         ?: orderedCaptions.firstOrNull { preferred != null && it.language.equals(preferred, true) }
                         ?: orderedCaptions.firstOrNull { preferred != null && it.language.substringBefore('-').equals(preferred.substringBefore('-'), true) }
                         ?: orderedCaptions.firstOrNull().takeIf { preferred == null }
-                mutable.update { it.copy(video = if (shortMode) plan.video.copy(isShort = true) else plan.video, related = plan.related,
+                mutable.update { it.copy(video = plan.video.copy(isShort = shortMode || knownShortForVideo || plan.video.isShort), related = plan.related,
                     choices = options.map { option -> QualityChoice(option.id, option.height, option.kind) },
                     audioChoices = availableAudio.map { LanguageChoice(it.id, it.label, original = it.original) },
                     audioOnly = audioMode, audioOnlyAvailable = audioAvailable, audioOnlyUnavailable = missingAudio,

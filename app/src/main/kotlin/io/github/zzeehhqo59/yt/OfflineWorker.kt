@@ -31,6 +31,13 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     private class Unsupported : Exception()
     private class NoSpace : Exception()
     private class WaitingForWifi : Exception()
+    private class ForegroundUnavailable : Exception()
+    private suspend fun notifyForeground(row: OfflineEntry, bytes: Long, total: Long) {
+        try { setForeground(foreground(row, bytes, total)) }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (_: IllegalStateException) { throw ForegroundUnavailable() }
+        catch (_: SecurityException) { throw ForegroundUnavailable() }
+    }
     private fun checkWifi(row: OfflineEntry) {
         if (!row.wifi) return
         val cm = requireNotNull(applicationContext.getSystemService(ConnectivityManager::class.java))
@@ -41,13 +48,16 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val videoId = inputData.getString("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return@withContext Result.failure()
         val revision = inputData.getString("revision") ?: return@withContext Result.failure()
-        serial.withLock {
+        if (!store.active(videoId, revision)) return@withContext Result.success()
+        // Do not spend the ordinary Worker runtime budget waiting behind a long download.
+        if (!serial.tryLock()) return@withContext Result.retry()
+        try {
             store.lock(videoId).withLock itemLock@ {
                 val row = store.entry(videoId) ?: return@itemLock Result.success()
                 if (!store.active(videoId, revision)) return@itemLock Result.success()
                 try {
                     checkWifi(row)
-                    setForeground(foreground(row, 0, 0))
+                    notifyForeground(row, 0, 0)
                     store.update(videoId, revision) { it.copy(status = OfflineStatus.DOWNLOADING, error = null) }
                     val plan = AppGraph.extractor.playback(videoId)
                     if (plan.video.membersOnly || row.video.membersOnly) throw Unsupported()
@@ -81,25 +91,27 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                             if (now - lastUpdate >= 900) {
                                 lastUpdate = now
                                 val total = if (index == tracks.lastIndex) finished + expected else 0L
-                                store.update(videoId, revision) { it.copy(bytes = finished + current, total = total) }
-                                setForeground(foreground(row, finished + current, total))
+                                store.progress(videoId, revision, finished + current, total)
+                                notifyForeground(row, finished + current, total)
                             }
                         })
                         finished += bytes
                     }
-                    store.complete(row.copy(video = plan.video, status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
+                    store.complete(row.copy(video = plan.video.copy(isShort = row.video.isShort || plan.video.isShort), status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
                         actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED), revision)
                     Result.success()
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (failure: Exception) {
                     if (!store.active(videoId, revision)) return@itemLock Result.success()
-                    val retry = failure is WaitingForWifi || (failure is IOException && runAttemptCount < 2)
+                    val transient = failure is IOException || failure is ForegroundUnavailable
+                    val retry = failure is WaitingForWifi || (transient && row.failures < 2)
                     store.update(videoId, revision) { it.copy(status = if (retry) OfflineStatus.QUEUED else OfflineStatus.FAILED,
-                        error = when (failure) { is Unsupported -> "unsupported"; is NoSpace -> "space"; is WaitingForWifi -> "wifi"; else -> "network" }) }
+                        failures = if (transient) row.failures + 1 else row.failures,
+                        error = when (failure) { is Unsupported -> "unsupported"; is NoSpace -> "space"; is WaitingForWifi -> "wifi"; is ForegroundUnavailable -> "foreground"; else -> "network" }) }
                     if (retry) Result.retry() else Result.failure()
                 }
             }
-        }
+        } finally { serial.unlock() }
     }
 
     private data class Track(val name: String, val url: String, val key: String)

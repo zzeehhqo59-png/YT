@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.zzeehhqo59.yt.core.database.BackupCodec
+import io.github.zzeehhqo59.yt.core.database.BackupLimitException
 import io.github.zzeehhqo59.yt.core.database.LibraryBackup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class BackupMessage { EXPORTED, IMPORTED, EXPORT_FAILED, INVALID_FILE, IMPORT_FAILED }
+enum class BackupMessage { EXPORTED, IMPORTED, EXPORT_FAILED, EXPORT_LIMIT, INVALID_FILE, IMPORT_FAILED }
 internal data class BackupUiState(val busy: Boolean = false, val preview: LibraryBackup? = null, val message: BackupMessage? = null, val takeout: TakeoutResult? = null)
 
 internal class BackupViewModel(application: Application) : AndroidViewModel(application) {
@@ -29,10 +30,18 @@ internal class BackupViewModel(application: Application) : AndroidViewModel(appl
             try {
                 val backup = library.exportLibrary()
                 withContext(Dispatchers.IO) {
-                    requireNotNull(resolver.openOutputStream(uri, "wt")).use { BackupCodec.write(backup, it) }
+                    // Validate and stage the complete backup before opening the destination.
+                    val temp = java.io.File.createTempFile("yt-library-", ".json", getApplication<Application>().cacheDir)
+                    try {
+                        temp.outputStream().buffered().use { BackupCodec.write(backup, it) }
+                        requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
+                            temp.inputStream().use { it.copyTo(out) }
+                        }
+                    } finally { temp.delete() }
                 }
                 mutable.value = BackupUiState(message = BackupMessage.EXPORTED)
             } catch (cancel: CancellationException) { throw cancel }
+            catch (_: BackupLimitException) { mutable.value = BackupUiState(message = BackupMessage.EXPORT_LIMIT) }
             catch (_: Exception) { mutable.value = BackupUiState(message = BackupMessage.EXPORT_FAILED) }
         }
     }
