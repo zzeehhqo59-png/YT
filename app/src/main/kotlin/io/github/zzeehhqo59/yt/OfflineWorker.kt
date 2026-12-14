@@ -87,10 +87,8 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         })
                         finished += bytes
                     }
-                    store.update(videoId, revision) {
-                        it.copy(video = plan.video, status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
-                            actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED)
-                    }
+                    store.complete(row.copy(video = plan.video, status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
+                        actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED), revision)
                     Result.success()
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (failure: Exception) {
