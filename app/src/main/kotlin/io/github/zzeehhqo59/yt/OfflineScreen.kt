@@ -108,9 +108,9 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
 internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (OfflineEntry) -> Unit, activeId: String?) {
     val thai = LocalConfiguration.current.locales[0].language == "th"
     val rows by store.state.collectAsStateWithLifecycle()
-    val wifi by store.wifiOnly.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var remove by remember { mutableStateOf<OfflineEntry?>(null) }
+    var byTitle by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     fun action(block: suspend () -> Unit) { scope.launch {
         try { error = false; block() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { error = true }
@@ -120,21 +120,24 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
             TextButton(onClick = close) { Text(if (thai) "ย้อนกลับ" else "Back") }
             Text(if (thai) "ดาวน์โหลด" else "Downloads", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val complete = rows.filter { it.status == OfflineStatus.COMPLETE }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PlaylistCover(complete.firstOrNull()?.video?.thumbnailUrl, Modifier.width(132.dp).aspectRatio(16f / 9f))
             Column(Modifier.weight(1f)) {
-                Text(if (thai) "เฉพาะ Wi-Fi" else "Wi-Fi only")
-                Text(if (thai) "ใช้กับงานใหม่และงานที่กดดาวน์โหลดต่อ" else "Applies to new and resumed jobs",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (thai) "เพลย์ลิสต์ดาวน์โหลด" else "Downloads playlist", style = MaterialTheme.typography.titleMedium)
+                Text(if (thai) "พร้อมเล่น ${complete.size} รายการ" else "${complete.size} completed", style = MaterialTheme.typography.bodySmall)
+                Text(mb(rows.sumOf { it.bytes }), style = MaterialTheme.typography.labelSmall)
             }
-            Switch(checked = wifi, onCheckedChange = { action { store.setWifi(it) } })
         }
-        Text((if (thai) "พื้นที่ดาวน์โหลด " else "Offline storage ") + mb(rows.sumOf { it.bytes }),
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { byTitle = !byTitle }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(if (byTitle) if (thai) "เรียงตามชื่อ" else "Title" else if (thai) "เรียงตามสถานะ" else "Status")
+        }
         if (error) Text(if (thai) "ดำเนินการไม่สำเร็จ ลองอีกครั้ง" else "Could not complete action", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
         HorizontalDivider()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (rows.isEmpty()) item { Text(if (thai) "ยังไม่มีรายการดาวน์โหลด" else "No downloads yet", Modifier.padding(16.dp)) }
-            items(rows.sortedWith(compareBy<OfflineEntry> { it.status == OfflineStatus.COMPLETE }.thenBy { it.video.title }), key = { it.video.id }) { row ->
+            items(if (byTitle) rows.sortedBy { it.video.title } else rows.sortedWith(compareBy<OfflineEntry> { it.status == OfflineStatus.COMPLETE }.thenBy { it.video.title }), key = { it.video.id }) { row ->
                 val ready = row.status == OfflineStatus.COMPLETE && store.option(row) != null
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                     PlaylistCover(row.video.thumbnailUrl, Modifier.width(112.dp).aspectRatio(16f / 9f).clickable(enabled = ready) { play(row) })
