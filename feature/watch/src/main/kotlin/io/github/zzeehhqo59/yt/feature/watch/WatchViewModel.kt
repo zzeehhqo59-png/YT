@@ -339,7 +339,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         }
         viewModelScope.launch {
             while (isActive) {
-                delay(2_000)
+                delay(5_000)
                 val currentWifi = wifi()
                 if (currentWifi != lastWifi) {
                     lastWifi = currentWifi
@@ -397,17 +397,17 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     fun prefetchShort(ids: List<String>) {
-        val wifi = wifi()
-        val mode = mutableAdvanced.value.preload(wifi)
+        val onWifi = wifi()
+        val mode = mutableAdvanced.value.preload(onWifi)
         if (mode < 0 || !shortMode || !foreground || mutable.value.phase != WatchPhase.READY || !player.isPlaying) return
-        val height = PlaybackPreferences.qualityHeight(mutableAdvanced.value.quality(true, wifi), true, wifi)
+        val height = PlaybackPreferences.qualityHeight(mutableAdvanced.value.quality(true, onWifi), true, onWifi)
         prefetch.scheduleWindow(ids.filter { it != videoId }, mode + 1, mode) { plan ->
-            if (foreground && shortMode && player.isPlaying && wifi == wifi()) {
+            if (foreground && shortMode && player.isPlaying && onWifi == wifi()) {
                 // The warm option must match the option used in resolve, including the original audio track.
                 val option = QualitySelector.choose(plan.options, height, preferAdaptive = false)
                 if (option != null) {
                     val original = plan.audioTracks.firstOrNull { it.original }
-                    val actual = if (original != null && option.kind == SourceKind.MERGED) option.copy(audioUrl = original.url) else option
+                    val actual = if (original != null && option.kind == SourceKind.MERGED) PlaybackOption(option.id, option.height, option.kind, option.videoUrl, original.url) else option
                     controller.warmShort(actual)
                 }
             }
