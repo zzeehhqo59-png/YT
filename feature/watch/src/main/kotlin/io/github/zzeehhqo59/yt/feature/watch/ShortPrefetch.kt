@@ -6,58 +6,87 @@ import io.github.zzeehhqo59.yt.core.model.PlaybackPlan
 import io.github.zzeehhqo59.yt.engine.extractor_api.*
 import kotlinx.coroutines.*
 
-/** Main-thread single-slot metadata/stream-plan prefetch. No second decoder or media disk cache. */
+/** Main-thread bounded plan window. One background worker, no extra player or decoder. */
 internal class ShortPrefetch(private val scope: CoroutineScope, private val extractor: PlaybackExtractor,
                              private val diagnostics: DiagnosticStore) {
-    private data class Slot(val id: String, val created: Long, val task: Deferred<PlaybackPlan?>)
-    private var slot: Slot? = null
+    private data class Slot(val created: Long, val plan: CompletableDeferred<PlaybackPlan?>)
+    private val slots = linkedMapOf<String, Slot>()
+    private var worker: Job? = null
+    private var warming: Job? = null
+    private var wanted = emptyList<String>()
     private var retryAfter = 0L
 
-    fun schedule(id: String, operation: Operation = Operation.SHORTS_PREFETCH) {
+    fun schedule(id: String, operation: Operation = Operation.SHORTS_PREFETCH) = scheduleWindow(listOf(id), 1, 0, operation) {}
+
+    fun scheduleWindow(ids: List<String>, count: Int, warmCount: Int,
+                       operation: Operation = Operation.SHORTS_PREFETCH,
+                       warm: suspend (PlaybackPlan) -> Unit) {
         val now = SystemClock.elapsedRealtime()
         if (now < retryAfter) return
-        val old = slot
-        if (old?.id == id && now - old.created < TTL) return
-        clear()
-        val task = scope.async {
-            delay(1_000)
-            try {
-                extractor.playback(id).takeIf { it.video.id == id && it.options.isNotEmpty() }
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) {
-                val kind = (error as? ExtractionFailure)?.kind
-                retryAfter = SystemClock.elapsedRealtime() + if (kind == FailureKind.RATE_LIMITED) 60_000 else 30_000
-                diagnostics.report(if (kind == FailureKind.RATE_LIMITED) ErrorCode.RATE_LIMITED else ErrorCode.PREFETCH,
-                    operation)
-                if (kind == FailureKind.RATE_LIMITED) throw error
-                null
+        val next = ids.distinct().take(count.coerceIn(0, 3))
+        if (next == wanted && (worker?.isActive == true || next.all { slots[it]?.let { s -> now - s.created < TTL } == true })) return
+        worker?.cancel(); warming?.cancel()
+        wanted = next
+        slots.entries.removeAll { (id, slot) ->
+            val remove = id !in next || now - slot.created >= TTL || !slot.plan.isCompleted
+            if (remove) slot.plan.cancel()
+            remove
+        }
+        next.forEach { id -> slots.putIfAbsent(id, Slot(now, CompletableDeferred())) }
+        worker = scope.launch {
+            for ((index, id) in next.withIndex()) {
+                val slot = slots[id] ?: continue
+                try {
+                    val plan = if (slot.plan.isCompleted) slot.plan.await() else
+                        extractor.playback(id).takeIf { it.video.id == id && it.options.isNotEmpty() }.also { slot.plan.complete(it) }
+                    ensureActive()
+                    if (index < warmCount && plan != null && slots[id] === slot) {
+                        // Bytes are a separate cancellable job: promotion never waits for byte warmup.
+                        warming?.join()
+                        warming = scope.launch { warm(plan) }
+                    }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (error: Exception) {
+                    val limited = (error as? ExtractionFailure)?.kind == FailureKind.RATE_LIMITED
+                    retryAfter = SystemClock.elapsedRealtime() + if (limited) 60_000 else 10_000
+                    diagnostics.report(if (limited) ErrorCode.RATE_LIMITED else ErrorCode.PREFETCH, operation)
+                    if (limited) slot.plan.completeExceptionally(error) else slot.plan.complete(null)
+                    if (limited) break
+                }
             }
         }
-        slot = Slot(id, now, task)
     }
-
+    /** Keep a completed or in-flight target only; other background requests cannot delay a swipe. */
     fun retain(id: String) {
-        if (slot?.id != id) clear()
-    }
-
-    suspend fun take(id: String): PlaybackPlan? {
-        val candidate = slot ?: return null
-        if (candidate.id != id || SystemClock.elapsedRealtime() - candidate.created >= TTL) {
-            clear()
-            return null
+        warming?.cancel()
+        if (slots[id] == null || slots[id]?.plan?.isCompleted == true) {
+            worker?.cancel(); worker = null
         }
+        slots.entries.removeAll { (key, slot) ->
+            if (key == id || (slot.plan.isCompleted && !slot.plan.isCancelled)) false
+            else { slot.plan.cancel(); true }
+        }
+        wanted = emptyList()
+    }
+    suspend fun take(id: String): PlaybackPlan? {
+        val slot = slots[id] ?: return null
+        if (SystemClock.elapsedRealtime() - slot.created >= TTL) { slots.remove(id)?.plan?.cancel(); return null }
         return try {
-            // Promotion reuses the same request; cancellation of the prefetch itself is a cache miss.
-            candidate.task.await()
+            // Reuse an actual in-flight extraction, but abandon queued/unstarted slots on fast swipes.
+            withTimeoutOrNull(2_500) { slot.plan.await() }
         } catch (cancel: CancellationException) {
             currentCoroutineContext().ensureActive()
             null
         } finally {
-            if (slot === candidate) slot = null
+            slots.remove(id)
+            worker?.cancel(); worker = null
+            warming?.cancel(); warming = null
+            slots.entries.removeAll { (_, other) -> if (!other.plan.isCompleted) { other.plan.cancel(); true } else false }
         }
     }
-
-    fun clear() { slot?.task?.cancel(); slot = null }
-
+    fun clear() {
+        worker?.cancel(); warming?.cancel(); worker = null; warming = null
+        slots.values.forEach { it.plan.cancel() }; slots.clear(); wanted = emptyList()
+    }
     private companion object { const val TTL = 60_000L }
 }
