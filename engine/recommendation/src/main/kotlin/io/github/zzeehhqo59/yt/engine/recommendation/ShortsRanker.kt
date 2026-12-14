@@ -9,10 +9,8 @@ import kotlin.math.pow
 /** Local ranking, never claims to reproduce the service's private ranking. */
 object ShortsRanker {
     fun rank(candidates: List<VideoSummary>, library: LibrarySnapshot,
-             settings: RecommendationSettings, now: Long, previous: List<VideoSummary> = emptyList()): List<VideoSummary> {
-        val seen = previous.mapTo(hashSetOf()) { it.id }.apply {
-            // Persistent repeat policy is handled independently in the feed.
-        }
+             settings: RecommendationSettings, now: Long, previous: List<VideoSummary> = emptyList(), excluded: Set<String> = emptySet()): List<VideoSummary> {
+        val seen = previous.mapTo(hashSetOf()) { it.id }.apply { addAll(excluded) }
         val valid = candidates.filter { it.isShort && settings.allows(it) && it.id !in seen }.distinctBy { it.id }
         if (!settings.enabled) return diversify(valid, previous)
         val profile = buildProfile(library, settings, now)
@@ -20,7 +18,8 @@ object ShortsRanker {
         settings.learnedVideos.values.asSequence().take(500).forEach { row ->
             val evidence = settings.shorts[row.video.id]?.takeIf { it.at > settings.resetAt && it.at <= now }
                 ?: return@forEach
-            val weight = RecommendationFormula.decay(1.0, evidence.at, now)
+            val recentFactor = if (evidence.at <= settings.shortTermResetAt && evidence.at > settings.shortTermResetAt - 14 * 86_400_000L) .15 else 1.0
+            val weight = RecommendationFormula.decay(recentFactor, evidence.at, now)
             row.video.channelKeys().forEach { key ->
                 val previous = shortChannels[key] ?: (0.0 to 0.0)
                 shortChannels[key] = previous.first + evidence.chosen * weight to previous.second + evidence.skipped * weight
