@@ -44,7 +44,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private val controller = PlaybackController(context)
     private val network = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
     private fun wifi(): Boolean = runCatching {
-        network?.getNetworkCapabilities(network.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+        network?.let { manager -> manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) } == true
     }.getOrDefault(false)
     private var lastWifi = wifi()
     private var manualQuality = false
@@ -115,6 +115,10 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         advancedEdited = true
         mutableAdvanced.value = value
         advancedWrites.trySend(value)
+        if (videoId != null && !manualQuality && offlinePlan == null) {
+            applyNetworkQuality()
+            if (options.firstOrNull { it.id == mutable.value.selectedId }?.let(QualitySelector::adaptive) == true) controller.updateAdaptiveCap(preferredHeight)
+        }
         if (!mayPlay()) { pendingPlay = false; controller.pause() }
         prefetch.clear()
     }
@@ -520,7 +524,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         if (manualQuality) { preferredHeight = height; qualityPolicy = height ?: 0; mutable.update { it.copy(preferredHeight = height) } }
         else applyNetworkQuality()
         adaptiveFallback = false
-        val option = QualitySelector.choose(playableOptions(), preferredHeight) ?: return
+        val option = QualitySelector.choose(playableOptions(), preferredHeight, preferAdaptive = !shortMode && !manualQuality && qualityPolicy <= 0) ?: return
         val previous = options.firstOrNull { it.id == mutable.value.selectedId }
         // For adaptive sources the same URL may need a different track cap.
         if (previous?.id == option.id && !QualitySelector.adaptive(option) && mutable.value.error == null) return
