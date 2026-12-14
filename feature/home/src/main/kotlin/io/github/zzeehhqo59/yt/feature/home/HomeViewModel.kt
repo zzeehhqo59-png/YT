@@ -21,7 +21,7 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     private val engine = RecommendationEngine(extractor, diagnostics)
     private var selected: Pair<BrowseTopic, Boolean>? = null
     private var activeKey: String? = null
-    private var policy: Pair<Boolean, Long>? = null
+    private var policy: List<Any>? = null
     private val discoveryQueries = mutableMapOf<String, String>()
     private var turn = (System.currentTimeMillis() / 60_000L % 8).toInt()
     private val feed = FeedController(viewModelScope, diagnostics, Operation.HOME_FEED, disk,
@@ -60,7 +60,7 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
 
     init {
         viewModelScope.launch {
-            combine(recommendations.state.map { it?.let { p -> p.enabled to p.resetAt } }.distinctUntilChanged(),
+            combine(recommendations.state.map { it?.let { p -> listOf(p.enabled, p.resetAt, p.exploration, p.refreshAt, p.shortTermResetAt) } }.distinctUntilChanged(),
                 library.state.map { it.loaded || it.error != null }.distinctUntilChanged()) { p, ready -> p to ready }
                 .collect { (next, ready) ->
                     if (next == null || !ready) return@collect
@@ -85,7 +85,7 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
         val p = recommendations.state.value ?: return
         if (!library.state.value.loaded && library.state.value.error == null) return
         val key = if (topic == BrowseTopic.DISCOVER)
-            PERSONAL + p.resetAt + ":" + p.enabled + if (thai) ":th" else ":en"
+            PERSONAL + p.resetAt + ":" + p.enabled + ":" + p.exploration + ":" + p.refreshAt + ":" + p.shortTermResetAt + if (thai) ":th" else ":en"
         else topic.query(thai)
         activeKey = key
         feed.open(key)
