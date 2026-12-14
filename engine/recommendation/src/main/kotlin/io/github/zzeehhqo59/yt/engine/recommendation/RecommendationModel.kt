@@ -25,7 +25,8 @@ data class RecommendationSettings(
     val repeatDays: Int = 0,
     val exploration: Int = 35,
     val refreshAt: Long = 0,
-    val shortTermResetAt: Long = 0
+    val shortTermResetAt: Long = 0,
+    val hiddenFeedTopics: Set<String> = emptySet()
 ) {
     val feedPolicy get() = listOf(enabled, resetAt, avoidRepeat, repeatDays, exploration, refreshAt, shortTermResetAt)
     fun allows(video: VideoSummary) = video.id !in hidden &&
