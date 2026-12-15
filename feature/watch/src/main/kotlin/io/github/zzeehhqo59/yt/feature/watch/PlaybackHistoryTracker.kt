@@ -15,10 +15,13 @@ internal class PlaybackHistoryTracker(private val library: LocalLibrary, private
     private var sampleTime = 0L
     private var samplePosition = 0L
     private var samplePlaying = false
+    private var lastVisitAt = 0L
+    private var visitCompleted = false
 
     fun reset() {
         played = false; lastPosition = Long.MIN_VALUE; lastDuration = Long.MIN_VALUE
         sampleId = null; sampleTime = 0L; samplePosition = 0L; samplePlaying = false
+        lastVisitAt = 0L; visitCompleted = false
     }
 
     fun discontinuity() {
@@ -57,7 +60,14 @@ internal class PlaybackHistoryTracker(private val library: LocalLibrary, private
         if (position == lastPosition && duration == lastDuration) return
         lastPosition = position
         lastDuration = duration
-        recommendations.recordVisit(video, duration > 0 && position.toDouble() / duration >= 0.95)
+        val completed = duration > 0 && position.toDouble() / duration >= 0.95
+        val now = System.nanoTime() / 1_000_000L
+        // Keep resume/history exact; reduce only repeated recommendation metadata writes.
+        if (lastVisitAt == 0L || now - lastVisitAt >= 15_000L || (completed && !visitCompleted)) {
+            recommendations.recordVisit(video, completed)
+            lastVisitAt = now
+            visitCompleted = visitCompleted || completed
+        }
         library.recordPlayback(video, position, duration)
     }
 }

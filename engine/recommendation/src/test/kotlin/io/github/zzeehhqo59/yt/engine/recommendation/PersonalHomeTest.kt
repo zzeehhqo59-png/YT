@@ -38,8 +38,33 @@ class PersonalHomeTest {
         val local = LibrarySnapshot(loaded = true)
         val settings = RecommendationSettings(learnedSearches = mapOf("gaming" to now - 1), exploration = 100)
         val page = engine.personalizedHome(null, local, settings)
-        assertEquals("page2", page.continuation)
+        assertNotNull(page.continuation)
         engine.personalizedHome(page.continuation, local, settings)
         assertEquals(listOf("gaming" to null, "gaming" to "page2"), extractor.calls)
+    }
+    @Test fun multipleSourcesRetainIndependentTokens() = runBlocking {
+        val calls = mutableListOf<Pair<String, String?>>()
+        val provider = object : VideoExtractor {
+            override val providerVersion = "test"
+            override suspend fun search(query: String, continuation: String?): VideoPage {
+                calls += "search" to continuation
+                return VideoPage(listOf(v), if (continuation == null) "query2" else null)
+            }
+            override suspend fun related(videoId: String, continuation: String?) = VideoPage(emptyList(), null)
+            override suspend fun channelUploads(channelId: String, continuation: String?): VideoPage {
+                calls += "channel" to continuation
+                return VideoPage(listOf(v), if (continuation == null) "channel2" else null)
+            }
+            override suspend fun videoSummary(videoId: String) = v
+        }
+        val local = LibrarySnapshot(loaded = true, subscriptions = listOf(
+            io.github.zzeehhqo59.yt.core.database.SubscriptionRow("UCtest", "Test", "https://www.youtube.com/channel/UCtest", null, now - 1)))
+        val settings = RecommendationSettings(learnedSearches = mapOf("gaming" to now - 1))
+        val engine = RecommendationEngine(provider, DiagnosticStore()) { now }
+        val first = engine.personalizedHome(null, local, settings)
+        val second = engine.personalizedHome(requireNotNull(first.continuation), local, settings)
+        val third = engine.personalizedHome(requireNotNull(second.continuation), local, settings)
+        assertNull(third.continuation)
+        assertEquals(listOf("channel" to null, "search" to null, "channel" to "channel2", "search" to "query2"), calls)
     }
 }
