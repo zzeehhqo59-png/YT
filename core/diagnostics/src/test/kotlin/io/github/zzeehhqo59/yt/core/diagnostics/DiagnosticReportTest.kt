@@ -59,4 +59,19 @@ class DiagnosticReportTest {
         assertNull(DiagnosticReport.decode("https://example.invalid/private"))
         assertNull(DiagnosticReport.decode("NETWORK\tPLAY\tnot-a-trace\t123\t\t\tERROR\t\t\t0.9.7\t36"))
     }
+    @Test fun unreadableSnapshotSurvivesUntilExplicitClear() = runBlocking {
+        val file = File(temp.newFolder(), "diag")
+        file.writeText("unknown-format")
+        val disk = DiagnosticDisk(file)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = DiagnosticStore()
+            store.attach(scope, disk)
+            withTimeout(5000) { store.storage.first { it == DiagnosticStorage.UNAVAILABLE } }
+            assertEquals("unknown-format", file.readText())
+            store.clear()
+            withTimeout(5000) { store.storage.first { it == DiagnosticStorage.SAVED } }
+            assertTrue(disk.read().isEmpty())
+        } finally { scope.cancel() }
+    }
 }

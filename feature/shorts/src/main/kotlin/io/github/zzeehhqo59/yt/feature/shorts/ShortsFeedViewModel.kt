@@ -221,7 +221,8 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 val error = if ((failure != null && (merged.size == existing.size || limited)) || merged.size == originalCount)
                     diagnostics.report(code, Operation.SHORTS_FEED).code.id else null
                 diagnostics.observe(Operation.SHORTS_FEED, android.os.SystemClock.elapsedRealtime() - startedAt,
-                    (merged.size - originalCount).coerceAtLeast(0))
+                    (merged.size - originalCount).coerceAtLeast(0),
+                    if (failure != null) DiagnosticOutcome.ERROR else if (merged.size == originalCount) DiagnosticOutcome.EMPTY else DiagnosticOutcome.SUCCESS)
                 mutable.value = ShortsFeedState(merged, error = error, limited = limited,
                     exhausted = merged.size >= MAX_ITEMS)
             } catch (cancel: CancellationException) { throw cancel }

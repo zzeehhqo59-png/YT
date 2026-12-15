@@ -132,7 +132,14 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     phaseStart = archiveAt
                     val completed = store.complete(row.copy(video = plan.video.copy(isShort = row.video.isShort || plan.video.isShort), status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
                         actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED), revision)
-                    if (completed) AppGraph.diagnostics.timing(Operation.DOWNLOAD_ARCHIVE, android.os.SystemClock.elapsedRealtime() - archiveAt, finished)
+                    if (completed) {
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - archiveAt
+                        val archived = store.entry(videoId)?.shared != null
+                        AppGraph.diagnostics.timing(Operation.DOWNLOAD_FINALIZE, elapsed, finished)
+                        if (archived) AppGraph.diagnostics.timing(Operation.DOWNLOAD_ARCHIVE, elapsed, finished)
+                        else if (store.recoveryFolder.value != null) AppGraph.diagnostics.report(
+                            ErrorCode.DOWNLOAD, Operation.DOWNLOAD_ARCHIVE, DiagnosticReason.ARCHIVE_UNAVAILABLE, elapsed)
+                    }
                     Result.success()
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (failure: Exception) {
