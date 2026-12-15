@@ -2,6 +2,10 @@ package io.github.zzeehhqo59.yt.engine.extractor_newpipe
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import kotlinx.coroutines.*
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -22,5 +26,20 @@ class ProviderPerformanceTest {
         assertNull(cache.get("b"))
         now = 100L
         assertNull(cache.get("a")); assertNull(cache.get("c"))
+    }
+    @Test fun cancelledProviderCancelsItsRegisteredCall() = runBlocking {
+        val entered = CompletableDeferred<Call>()
+        val job = launch {
+            ProviderCancellation.run {
+                val call = OkHttpClient().newCall(Request.Builder().url("https://example.invalid/").build())
+                ProviderCancellation.register(call)
+                entered.complete(call)
+                val deadline = System.nanoTime() + 2_000_000_000L
+                while (!call.isCanceled() && System.nanoTime() < deadline) Thread.sleep(5)
+            }
+        }
+        val call = withTimeout(5_000) { entered.await() }
+        job.cancelAndJoin()
+        assertTrue(call.isCanceled())
     }
 }

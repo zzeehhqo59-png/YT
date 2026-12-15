@@ -32,14 +32,8 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     private val pages = PageRegistry()
     private val commentPages = PageRegistry(capacity = 600)
     private val gate = ProviderGate()
-    private data class Metadata(val summary: VideoSummary, val related: List<VideoSummary>)
-    private val metadata = ProviderMetadataCache<Metadata>()
-    private fun readMetadata(videoId: String): Metadata {
-        metadata.get(videoId)?.let { return it }
-        val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
-        return Metadata(mapper.summary(info), mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId })
-            .also { metadata.put(videoId, it) }
-    }
+    // Never retain feed results or signed playback URLs. Only reuse video summary metadata.
+    private val metadata = ProviderMetadataCache<VideoSummary>()
     private val service by lazy {
         NewPipe.init(HttpDownloader(), org.schabi.newpipe.extractor.localization.Localization.DEFAULT,
             org.schabi.newpipe.extractor.localization.ContentCountry("TH"))
@@ -123,18 +117,21 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
 
     override suspend fun related(videoId: String, continuation: String?): VideoPage = runProvider {
         if (continuation != null) throw ExtractionFailure(FailureKind.EXPIRED_PAGE)
-        VideoPage(readMetadata(videoId).related, null)
+        val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
+        metadata.put(videoId, mapper.summary(info))
+        VideoPage(mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId }, null)
     }
 
     override suspend fun videoSummary(videoId: String): VideoSummary = runProvider {
-        readMetadata(videoId).summary
+        metadata.get(videoId) ?: mapper.summary(StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url))
+            .also { metadata.put(videoId, it) }
     }
 
     override suspend fun playback(videoId: String): PlaybackPlan = runProvider(priority = true) {
         val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
         val plan = StreamMapper.plan(info, mapper.summary(info))
         val related = mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId }
-        metadata.put(videoId, Metadata(plan.video, related))
+        metadata.put(videoId, plan.video)
         PlaybackPlan(plan.video, plan.options, related, plan.audioTracks, plan.captions, plan.description)
     }
 

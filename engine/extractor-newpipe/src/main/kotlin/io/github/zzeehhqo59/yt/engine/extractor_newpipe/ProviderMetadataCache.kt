@@ -1,6 +1,6 @@
 package io.github.zzeehhqo59.yt.engine.extractor_newpipe
 
-/** Only summary/related metadata is retained; signed playback URLs are never cached here. Gate-confined. */
+/** Only summary metadata is retained; signed playback URLs are never cached here. Gate-confined. */
 internal class ProviderMetadataCache<T>(private val capacity: Int = 12, private val ttlMillis: Long = 60_000,
                                         private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
     private data class Entry<T>(val value: T, val at: Long)

@@ -35,14 +35,15 @@ internal class HttpDownloader : Downloader() {
             if (response.code == 429) throw RateLimitedException()
             Response(
                 response.code, response.message, response.headers.toMultimap(),
-                response.body?.let { readProviderText(it.byteStream()) }.orEmpty(), response.request.url.toString()
+                response.body?.let { readProviderText(it.byteStream(), charset = it.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8) }.orEmpty(), response.request.url.toString()
             )
         } } finally { ProviderCancellation.clear(call) }
     }
 }
 
 /** Bound decompressed metadata as well as declared lengths. Media is transferred elsewhere. */
-internal fun readProviderText(input: InputStream, limit: Int = 16 * 1024 * 1024): String {
+internal fun readProviderText(input: InputStream, limit: Int = 16 * 1024 * 1024,
+                              charset: java.nio.charset.Charset = Charsets.UTF_8): String {
     require(limit > 0)
     val out = ByteArrayOutputStream(minOf(limit, 8192))
     val buffer = ByteArray(8192)
@@ -53,5 +54,5 @@ internal fun readProviderText(input: InputStream, limit: Int = 16 * 1024 * 1024)
         if (n > limit - out.size()) throw IOException("Provider metadata exceeds limit")
         out.write(buffer, 0, n)
     }
-    return out.toString(Charsets.UTF_8.name())
+    return out.toString(charset.name()).removePrefix("\uFEFF")
 }

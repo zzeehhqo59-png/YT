@@ -30,7 +30,7 @@ internal class ShortPrefetch(private val scope: CoroutineScope, private val extr
         loadingId = null
         wanted = next
         slots.entries.removeAll { (id, slot) ->
-            val remove = id !in next || now - slot.created >= TTL || !slot.plan.isCompleted
+            val remove = id !in next || now - slot.created >= TTL || !slot.plan.isCompleted || slot.plan.isCancelled
             if (remove) slot.plan.cancel()
             remove
         }
