@@ -72,7 +72,8 @@ class MainActivity : ComponentActivity() {
             connection, Context.BIND_AUTO_CREATE)
         bindFailed = !bound
     }
-    private var windowMode = PlaybackPresentation.MINI
+    private var windowMode by mutableStateOf(PlaybackPresentation.MINI)
+    private var lastPipKey: Pair<Rational, Boolean>? = null
     private var trimCaches: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -118,7 +119,8 @@ class MainActivity : ComponentActivity() {
                 if (started && advanced.keepScreenOn && playback.playing && !playback.audioOnly && !inPip) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            SideEffect { updatePipParams(watch, advanced.autoPip) }
+            LaunchedEffect(watch, playback.activeId, playback.phase, playback.playRequested, playback.audioOnly,
+                playback.actualHeight, advanced.autoPip, inPip, windowMode) { updatePipParams(watch, advanced.autoPip) }
             val dark = when (state.theme) {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
                 ThemePreference.LIGHT -> false
@@ -198,7 +200,12 @@ class MainActivity : ComponentActivity() {
     private fun updatePipParams(watch: WatchViewModel, auto: Boolean) {
         if (!supportsPip() || inPip || Build.VERSION.SDK_INT < 31) return
         // Auto-enter only from the expanded watch UI, never from browsing or Shorts.
-        runCatching { setPictureInPictureParams(pipParams(watch, auto && windowMode != PlaybackPresentation.MINI && canPip(watch))) }
+        val size = watch.player.videoSize
+        val aspect = if (size.width > 0 && size.height > 0)
+            (size.width.toDouble() / size.height).coerceIn(1.0 / 2.39, 2.39) else 16.0 / 9
+        val key = Rational((aspect * 1000).toInt(), 1000) to (auto && windowMode != PlaybackPresentation.MINI && canPip(watch))
+        if (key == lastPipKey) return
+        runCatching { setPictureInPictureParams(pipParams(watch, key.second)) }.onSuccess { lastPipKey = key }
     }
 
     private fun enterPip(watch: WatchViewModel) {
@@ -219,6 +226,7 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
+        lastPipKey = null
         connectedWatch?.setPip(inPip)
         if (!inPip) applyPlaybackWindow(windowMode)
     }

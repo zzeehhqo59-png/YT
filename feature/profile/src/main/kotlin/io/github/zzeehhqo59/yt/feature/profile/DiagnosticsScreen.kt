@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticEvent
+import io.github.zzeehhqo59.yt.core.diagnostics.ErrorCode
 
 @Composable
 fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack: () -> Unit, onClear: () -> Unit) {
@@ -26,8 +27,12 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
             }
             items(events, key = { it.traceId }) { event ->
                 Column {
-                    Text(event.code.id, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
+                    Text(event.code.id, color = if (event.code == ErrorCode.TIMING) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
                     Text(event.operation.name)
+                    event.durationMillis?.let { elapsed ->
+                        val bytes = event.byteCount
+                        Text("$elapsed ms" + if (bytes != null) " · $bytes B" else "", style = MaterialTheme.typography.bodySmall)
+                    }
                     Text(event.traceId, style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                 }

@@ -32,8 +32,24 @@ internal fun words(text: String): Set<String> {
         if (word.length >= 2 && word.any { c -> c.isLetter() } && word !in STOP_WORDS) result.add(word)
         start = end; end = it.next()
     }
+    // Preserve Thai word boundaries while offering bounded overlap for compound spellings.
+    val terms = result.toList()
+    for (term in terms) {
+        if (term.none { it in '\u0E01'..'\u0E5B' && it.isLetter() }) continue
+        for (i in 0..(term.length - 3)) {
+            if (result.size >= 48) break
+            val part = term.substring(i, i + 3)
+            if (part.all { it in '\u0E01'..'\u0E5B' }) result.add("th:" + part)
+        }
+    }
     return result
 }
+
+/** Keep internal matching tokens out of outbound search queries. */
+internal fun inferredTerms(terms: Map<String, Double>): String =
+    terms.entries.filter { it.value > 0 && !it.key.startsWith("th:") }
+        .sortedByDescending { it.value }.take(3).joinToString(" ") { it.key }
+
 private val STOP_WORDS = setOf("the", "and", "for", "with", "video", "official", "ของ", "และ", "กับ", "ที่", "ใน", "จาก")
 
 internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSettings, now: Long): InterestProfile {
@@ -64,7 +80,7 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
                 watched.add(v.id)
                 // Existing resume positions are not watch time; only new measured evidence is used.
                 val evidence = settings.watch[v.id]?.takeIf { recent(it.at) }
-                val ratio = evidence?.let { (it.millis.toDouble() / it.duration).coerceIn(0.0, 1.0) }
+                val ratio = evidence?.takeIf { it.duration > 0 }?.let { (it.millis.toDouble() / it.duration).coerceIn(0.0, 1.0) }
                 video(v, (1.0 + 6.0 * (ratio ?: 0.0)) * shortTermFactor(row.at), row.at)
                 if (ratio != null) v.channelKeys().forEach {
                     add(watch, it, ratio * shortTermFactor(row.at))
@@ -100,7 +116,7 @@ internal fun buildProfile(library: LibrarySnapshot, settings: RecommendationSett
     }.take(20).map { it.id } else emptyList()
     val queries = if (settings.enabled && library.loaded) settings.learnedSearches.entries.sortedByDescending { it.value }.filter { recent(it.value) && shortTermFactor(it.value) == 1.0 }
         .map { it.key.trim().take(100) }.filter { it.isNotBlank() }.distinct().take(10) else emptyList()
-    val inferredQuery = terms.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(3).joinToString(" ") { it.key }
+    val inferredQuery = inferredTerms(terms)
     val topicQueries = if (queries.isEmpty() && inferredQuery.isNotBlank()) listOf(inferredQuery) else queries
     return InterestProfile(channels, terms, satisfaction, watch.mapValues { (key, sum) -> sum / (watchCounts[key] ?: 1) }, watched,
         seeds.entries.filter { it.key !in disliked }.sortedByDescending { it.value }.take(20).map { it.key }, subscriptions, topicQueries, disliked)

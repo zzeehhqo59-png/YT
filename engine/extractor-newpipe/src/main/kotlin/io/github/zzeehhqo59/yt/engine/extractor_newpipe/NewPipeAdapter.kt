@@ -1,7 +1,5 @@
 package io.github.zzeehhqo59.yt.engine.extractor_newpipe
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.InfoItem
@@ -34,6 +32,8 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     private val pages = PageRegistry()
     private val commentPages = PageRegistry(capacity = 600)
     private val gate = ProviderGate()
+    // Never retain feed results or signed playback URLs. Only reuse video summary metadata.
+    private val metadata = ProviderMetadataCache<VideoSummary>()
     private val service by lazy {
         NewPipe.init(HttpDownloader(), org.schabi.newpipe.extractor.localization.Localization.DEFAULT,
             org.schabi.newpipe.extractor.localization.ContentCountry("TH"))
@@ -118,18 +118,21 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     override suspend fun related(videoId: String, continuation: String?): VideoPage = runProvider {
         if (continuation != null) throw ExtractionFailure(FailureKind.EXPIRED_PAGE)
         val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
-        VideoPage(mapper.items(info.relatedItems.orEmpty()), null)
+        metadata.put(videoId, mapper.summary(info))
+        VideoPage(mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId }, null)
     }
 
     override suspend fun videoSummary(videoId: String): VideoSummary = runProvider {
-        mapper.summary(StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url))
+        metadata.get(videoId) ?: mapper.summary(StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url))
+            .also { metadata.put(videoId, it) }
     }
 
     override suspend fun playback(videoId: String): PlaybackPlan = runProvider(priority = true) {
         val info = StreamInfo.getInfo(service, service.streamLHFactory.fromId(videoId).url)
         val plan = StreamMapper.plan(info, mapper.summary(info))
-        PlaybackPlan(plan.video, plan.options, mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId },
-            plan.audioTracks, plan.captions, plan.description)
+        val related = mapper.items(info.relatedItems.orEmpty()).filterNot { it.id == videoId }
+        metadata.put(videoId, plan.video)
+        PlaybackPlan(plan.video, plan.options, related, plan.audioTracks, plan.captions, plan.description)
     }
 
     override suspend fun comments(videoId: String, continuation: String?, parentId: String?): CommentPage = runProvider {
@@ -210,7 +213,7 @@ class NewPipeAdapter(override val providerVersion: String) : VideoExtractor, Pla
     private suspend fun <T> runProvider(priority: Boolean = false, block: () -> T): T {
         gate.acquire(priority)
         try {
-            return withContext(Dispatchers.IO) {
+            return ProviderCancellation.run {
             try {
                 block()
             } catch (error: ExtractionFailure) {

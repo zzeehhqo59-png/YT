@@ -15,9 +15,13 @@ data class FeedState(
     val fromDisk: Boolean = false,
     val feedKey: String? = null
 ) {
-    fun append(page: io.github.zzeehhqo59.yt.core.model.VideoPage): FeedState =
-        copy(items = (items + page.items).distinctBy { it.id }.take(300),
-            next = page.continuation?.takeUnless { it == next || (items + page.items).distinctBy { video -> video.id }.size >= 300 },
-            autoLoadAllowed = page.items.any { candidate -> items.none { it.id == candidate.id } },
+    fun append(page: io.github.zzeehhqo59.yt.core.model.VideoPage): FeedState {
+        val known = items.mapTo(hashSetOf()) { it.id }
+        val added = page.items.filter { known.add(it.id) }
+        val merged = (items + added).take(300)
+        return copy(items = merged,
+            next = page.continuation?.takeUnless { it == next || merged.size >= 300 },
+            autoLoadAllowed = added.isNotEmpty(),
             loading = false, loadingMore = false, loaded = true, error = null, fromDisk = false)
+    }
 }

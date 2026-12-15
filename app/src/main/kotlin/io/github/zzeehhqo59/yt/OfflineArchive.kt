@@ -241,10 +241,10 @@ internal class OfflineArchive(context: Context) {
         try {
             val contents = children(tree, directory)
             // Delete only media created by YT. Leave unrelated files untouched.
-            if (contents.all { it.name in setOf("entry.json", "video.bin", "audio.bin") }) {
+            if (contents.all { isOwnedArchiveFile(it.name, it.mime == Document.MIME_TYPE_DIR) }) {
                 check(DocumentsContract.deleteDocument(resolver, directory))
             } else {
-                contents.filter { it.name in setOf("entry.json", "video.bin", "audio.bin") && it.mime != Document.MIME_TYPE_DIR }
+                contents.filter { isOwnedArchiveFile(it.name, it.mime == Document.MIME_TYPE_DIR) }
                     .forEach { check(DocumentsContract.deleteDocument(resolver, it.uri)) }
             }
         } catch (_: FileNotFoundException) { /* The selected directory was already removed. */ }
@@ -255,6 +255,9 @@ internal class OfflineArchive(context: Context) {
         private val DIRECTORY = Regex("YT_([A-Za-z0-9_-]{11})_[0-9a-fA-F-]{36}")
     }
 }
+internal fun isOwnedArchiveFile(name: String, directory: Boolean): Boolean =
+    !directory && name in setOf("entry.json", "video.bin", "audio.bin")
+
 private const val MAX_TRACK_BYTES = 4L * 1024 * 1024 * 1024
 
 /** Pure validation is shared by writer and recovery; never accept truncated or contradictory tracks. */

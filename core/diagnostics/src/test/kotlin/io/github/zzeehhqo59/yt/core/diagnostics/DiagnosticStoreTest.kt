@@ -17,4 +17,15 @@ class DiagnosticStoreTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun invalidCapacity() { DiagnosticStore(0) }
+    @Test fun numericPerformanceEventsAreBoundedAndClearable() {
+        val store = DiagnosticStore(1)
+        store.timing(Operation.DOWNLOAD_RESOLVE, 80)
+        store.timing(Operation.DOWNLOAD_TRANSFER, 1200, 8192)
+        val event = store.events.value.single()
+        assertEquals(ErrorCode.TIMING, event.code)
+        assertEquals(1200L, requireNotNull(event.durationMillis))
+        assertEquals(8192L, requireNotNull(event.byteCount))
+        store.clear()
+        assertTrue(store.events.value.isEmpty())
+    }
 }

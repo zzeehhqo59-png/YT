@@ -28,6 +28,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
     private var thai = false
     private var rotation = 0
     private val cursors = linkedMapOf<String, String?>()
+    private val finishedQueries = linkedSetOf<String>()
     private val seenChannels = linkedSetOf<String>()
     private val discovered = ArrayDeque<String>()
     private val deferred = linkedMapOf<String, VideoSummary>()
@@ -66,7 +67,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
 
     private fun reset() {
         job?.cancel(); job = null
-        cursors.clear(); seenChannels.clear(); discovered.clear(); deferred.clear()
+        cursors.clear(); finishedQueries.clear(); seenChannels.clear(); discovered.clear(); deferred.clear()
         rotation = 0
         mutable.value = ShortsFeedState()
     }
@@ -92,8 +93,9 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 candidates.entries.removeAll { (id, v) -> id in excluded || !prefs.allows(v) || mutable.value.items.any { it.id == id } }
                 val fixed = if (thai) listOf("shorts ไทย", "shorts ทำอาหาร", "shorts ท่องเที่ยว", "shorts สัตว์", "shorts เกม", "shorts วิทยาศาสตร์", "shorts ตลก", "shorts ดนตรี")
                     else listOf("shorts", "shorts cooking", "shorts travel", "shorts animals", "shorts gaming", "shorts science", "shorts comedy", "shorts music")
-                val personal = if (prefs.enabled && local.loaded) prefs.learnedSearches.entries.filter { it.value > prefs.resetAt && (it.value > prefs.shortTermResetAt || it.value <= prefs.shortTermResetAt - 14 * 86_400_000L) }.sortedByDescending { it.value }
+                val searched = if (prefs.enabled && local.loaded) prefs.learnedSearches.entries.filter { it.value > prefs.resetAt && (it.value > prefs.shortTermResetAt || it.value <= prefs.shortTermResetAt - 14 * 86_400_000L) }.sortedByDescending { it.value }
                     .take(3).map { it.key.take(80) + " shorts" } else emptyList()
+                val personal = (searched + shortsInterestQueries(prefs, System.currentTimeMillis())).distinct().take(7)
                 val queries = if (prefs.exploration >= 70) fixed else (fixed + personal).distinct()
                 val turn = rotation++
                 val usePersonal = personal.isNotEmpty() && Math.floorMod(turn * 37, 100) >= prefs.exploration
@@ -138,17 +140,24 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     val kind = (e as? ExtractionFailure)?.kind
                     kind != FailureKind.NETWORK && kind != FailureKind.RATE_LIMITED
                 }
-                var proceed = request {
-                    val page = extractor.search(query, cursors[query])
+                suspend fun searchPage(term: String) {
+                    if (term in finishedQueries) return
+                    val previous = cursors[term]
+                    val page = extractor.search(term, previous)
                     currentCoroutineContext().ensureActive()
-                    cursors[query] = page.continuation
-                    collect(page.items)
-                    discover(page.items)
+                    val next = page.continuation
+                    if (next == null || next == previous) { finishedQueries.add(term); cursors.remove(term) }
+                    else cursors[term] = next
+                    collect(page.items); discover(page.items)
+                }
+                if (queries.all { it in finishedQueries }) finishedQueries.clear()
+                var proceed = request {
+                    searchPage(query)
                     if (mutable.value.items.isEmpty()) publish()
                 }
                 // If the first source only returns previously seen clips, try distinct sources before declaring an empty page.
                 val alternatives = queries.indices.map { queries[Math.floorMod(turn + it, queries.size)] }
-                    .filterNot { it == query }.take(3)
+                    .filterNot { it == query || it in finishedQueries }.take(3)
                 suspend fun available(): Int {
                     val pending = candidates.values.toList()
                     val previous = mutable.value.items
@@ -157,11 +166,8 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 for (alternate in alternatives) {
                     if (!proceed || newCandidateCount(available(), mutable.value.items.size, originalCount) >= 18) break
                     proceed = request {
-                        val page = extractor.search(alternate, cursors[alternate])
-                        currentCoroutineContext().ensureActive()
-                        cursors[alternate] = page.continuation
-                        collect(page.items)
-                        discover(page.items)
+                        searchPage(alternate)
+                        if (newCandidateCount(available(), mutable.value.items.size, originalCount) >= 6) publish()
                     }
                 }
                 val subscribed = if (prefs.enabled) local.subscriptions.filter { it.subscribedAt > prefs.resetAt }
@@ -205,7 +211,8 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     FailureKind.EXPIRED_PAGE -> ErrorCode.EXPIRED_PAGE
                     else -> ErrorCode.SHORTS
                 }
-                if (kind == FailureKind.EXPIRED_PAGE) cursors.clear()
+                if (kind == FailureKind.EXPIRED_PAGE) { cursors.clear(); finishedQueries.clear() }
+                while (finishedQueries.size > 64) finishedQueries.remove(finishedQueries.first())
                 val error = if ((failure != null && (merged.size == existing.size || limited)) || merged.size == originalCount)
                     diagnostics.report(code, Operation.SHORTS_FEED).code.id else null
                 mutable.value = ShortsFeedState(merged, error = error, limited = limited,

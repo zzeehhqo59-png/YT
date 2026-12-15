@@ -12,7 +12,10 @@ class RecommendationEngine(private val extractor: VideoExtractor,
                            private val diagnostics: DiagnosticStore,
                            private val clock: () -> Long = System::currentTimeMillis) {
     private data class PersonalSource(val source: CandidateSource, val key: String)
-    private var personalCursor: PersonalSource? = null
+    private data class PersonalCursor(val source: PersonalSource, val token: String)
+    private val personalCursors = ArrayDeque<PersonalCursor>()
+    private var personalNext: String? = null
+    private var personalGeneration = 0L
     private var personalRotation = 0
 
     /** Home has only interest-derived sources; public discovery is a separate route. */
@@ -21,7 +24,7 @@ class RecommendationEngine(private val extractor: VideoExtractor,
         val now = clock()
         val profile = withContext(Dispatchers.Default) { buildProfile(library, settings, now) }
         if (!settings.enabled || !profile.hasSignals) {
-            personalCursor = null
+            personalCursors.clear(); personalNext = null
             return VideoPage(emptyList(), null)
         }
         val personalSettings = settings.copy(exploration = 0)
@@ -32,31 +35,34 @@ class RecommendationEngine(private val extractor: VideoExtractor,
             else -> error("Non-personalized source in Home")
         }
         if (continuation != null) {
-            val source = personalCursor ?: return VideoPage(emptyList(), null)
-            val page = fetch(source, continuation)
-            return withContext(Dispatchers.Default) {
-                VideoPage(HomeRanker.rank(page.items.map { Candidate(it, source.source) }, profile, personalSettings, now),
-                    page.continuation)
+            if (continuation != personalNext || personalCursors.isEmpty()) return VideoPage(emptyList(), null)
+            val cursor = personalCursors.first()
+            // Do not consume a cursor until its request completes successfully.
+            val page = fetch(cursor.source, cursor.token)
+            val ranked = withContext(Dispatchers.Default) {
+                HomeRanker.rank(page.items.map { Candidate(it, cursor.source.source) }, profile, personalSettings, now)
             }
+            coroutineContext.ensureActive()
+            personalCursors.removeFirst()
+            page.continuation?.takeIf { it != cursor.token }?.let { personalCursors.addLast(PersonalCursor(cursor.source, it)) }
+            personalNext = personalCursors.takeIf { it.isNotEmpty() }?.let { "home:" + (++personalGeneration) }
+            return VideoPage(ranked, personalNext)
         }
+        personalCursors.clear(); personalNext = null
         val rotation = personalRotation++
         fun pick(items: List<String>, type: CandidateSource): PersonalSource? =
             items.takeIf { it.isNotEmpty() }?.let { PersonalSource(type, it[Math.floorMod(rotation, it.size)]) }
         val sources = listOfNotNull(pick(profile.seeds, CandidateSource.RELATED),
             pick(profile.subscriptions, CandidateSource.SUBSCRIPTION), pick(profile.queries, CandidateSource.TOPIC))
         val candidates = mutableListOf<Candidate>()
-        var nextSource: PersonalSource? = null
-        var nextToken: String? = null
+        val nextCursors = ArrayDeque<PersonalCursor>()
         var lastFailure: Exception? = null
         for (source in sources) {
             try {
                 val page = fetch(source)
                 coroutineContext.ensureActive()
                 candidates += page.items.filter(settings::allows).take(source.source.quota).map { Candidate(it, source.source) }
-                if (nextToken == null && page.continuation != null) {
-                    nextToken = page.continuation
-                    nextSource = source
-                }
+                page.continuation?.let { nextCursors.addLast(PersonalCursor(source, it)) }
             } catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
                 coroutineContext.ensureActive()
@@ -73,8 +79,9 @@ class RecommendationEngine(private val extractor: VideoExtractor,
         if (candidates.isEmpty() && lastFailure != null) throw lastFailure
         val ranked = withContext(Dispatchers.Default) { HomeRanker.rank(candidates, profile, personalSettings, now) }
         coroutineContext.ensureActive()
-        personalCursor = nextSource
-        return VideoPage(ranked, nextToken)
+        personalCursors.addAll(nextCursors)
+        personalNext = personalCursors.takeIf { it.isNotEmpty() }?.let { "home:" + (++personalGeneration) }
+        return VideoPage(ranked, personalNext)
     }
 
     private var generation = 0

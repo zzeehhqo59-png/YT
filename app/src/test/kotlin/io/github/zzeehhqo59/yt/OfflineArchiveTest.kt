@@ -39,4 +39,9 @@ class OfflineArchiveTest {
         assertFalse(validArchiveTracks(false, false, 5L * 1024 * 1024 * 1024, 0, 5L * 1024 * 1024 * 1024))
         assertFalse(validArchiveTracks(false, true, -100, 200, 100))
     }
+    @Test fun neverTreatsDirectoriesOrUnrelatedFilesAsOwnedMedia() {
+        assertTrue(isOwnedArchiveFile("video.bin", false))
+        assertFalse(isOwnedArchiveFile("video.bin", true))
+        assertFalse(isOwnedArchiveFile("unrelated.txt", false))
+    }
 }
