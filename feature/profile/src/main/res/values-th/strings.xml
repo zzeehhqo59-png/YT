@@ -32,4 +32,7 @@
     <string name="diag_count">%1$d จาก %2$d เหตุการณ์</string>
     <string name="diag_items">จำนวนรายการ: %1$d</string>
     <string name="diag_no_matching">ไม่มีรายงานที่ตรงกับตัวกรอง</string>
+    <string name="settings_no_results">ไม่พบการตั้งค่าที่ตรงกัน</string>
+    <string name="settings_try_search">ลองใช้คำค้นสั้นลง หรือเลือกจากหมวดหมู่</string>
+    <string name="settings_clear_search">ล้างการค้นหา</string>
 </resources>

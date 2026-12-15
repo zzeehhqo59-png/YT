@@ -50,7 +50,6 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
     var choices by remember(videos) { mutableStateOf(emptyList<OfflineChoice>()) }
     var selected by remember(videos) { mutableStateOf<OfflineChoice?>(null) }
     var loading by remember(videos) { mutableStateOf(true) }
-    var accepted by remember(videos) { mutableStateOf(false) }
     var busy by remember(videos) { mutableStateOf(false) }
     var error by remember(videos) { mutableStateOf(false) }
     var folderError by remember { mutableStateOf(false) }
@@ -158,16 +157,11 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
                             .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                     }) { Text(if (thai) "ตั้งค่าการแจ้งเตือน" else "Notification settings") }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = accepted, onCheckedChange = { accepted = it }, enabled = !busy)
-                    Text(if (thai) "ฉันมีสิทธิ์ดาวน์โหลดเนื้อหานี้" else "I have permission to download this content",
-                        style = MaterialTheme.typography.bodySmall)
-                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            TextButton(enabled = protected && selected != null && accepted && !loading && !busy && !error, onClick = {
+            TextButton(enabled = protected && selected != null && !loading && !busy && !error, onClick = {
                 val choice = selected ?: return@TextButton
                 if (Build.VERSION.SDK_INT >= 33 && !canNotify() && !permissionPrefs.getBoolean("requested", false)) {
                     pendingChoice = choice

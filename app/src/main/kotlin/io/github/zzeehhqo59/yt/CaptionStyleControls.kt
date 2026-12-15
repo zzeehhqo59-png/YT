@@ -51,7 +51,7 @@ private fun languageName(tag: String): String {
 
 @Composable
 internal fun CaptionPreferenceControls(value: CaptionAppearance, defaults: CaptionDefaults,
-                                      select: (CaptionDefaults) -> Unit, openStyle: () -> Unit, failed: Boolean) {
+                                      select: (CaptionDefaults) -> Unit, failed: Boolean) {
     var languageOpen by remember { mutableStateOf(false) }
     val automatic = stringResource(R.string.caption_default_language)
     val language = defaults.language?.let(::languageName) ?: automatic
@@ -64,8 +64,6 @@ internal fun CaptionPreferenceControls(value: CaptionAppearance, defaults: Capti
                 Text(stringResource(R.string.caption_default_enabled), Modifier.weight(1f))
                 Switch(checked = defaults.enabled, onCheckedChange = { select(defaults.copy(enabled = it)) })
             }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            CaptionOption(stringResource(R.string.caption_style_detail), value.size.toString() + "%", openStyle)
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             CaptionOption(stringResource(R.string.caption_language_title), language) { languageOpen = true }
         }
@@ -93,8 +91,8 @@ internal fun CaptionPreferenceControls(value: CaptionAppearance, defaults: Capti
 }
 
 @Composable
-internal fun CaptionStyleControls(value: CaptionAppearance, select: (CaptionAppearance) -> Unit) {
-    CaptionPreview(value)
+internal fun CaptionStyleControls(value: CaptionAppearance, select: (CaptionAppearance) -> Unit, showPreview: Boolean = true) {
+    if (showPreview) CaptionPreview(value)
     Text(stringResource(R.string.caption_style_size), style = MaterialTheme.typography.labelLarge)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(75, 100, 125, 150, 175).forEach { size ->
