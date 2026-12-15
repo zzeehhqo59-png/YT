@@ -24,10 +24,13 @@ private val LocalSettingsNavigate = compositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
 fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
-                  onThemeChange: (ThemePreference) -> Unit, onDiagnostics: () -> Unit, onBack: () -> Unit,
+                  onThemeChange: (ThemePreference) -> Unit, onBack: () -> Unit,
                   page: String? = null, pageTitle: String? = null, onPageChange: (String) -> Unit = {},
+                  generalContent: @Composable () -> Unit = {},
                   libraryContent: @Composable () -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
+    val rootScroll = rememberScrollState()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -40,23 +43,22 @@ fun ProfileScreen(theme: ThemePreference, saving: Boolean, saveFailed: Boolean,
             label = { Text(stringResource(R.string.profile_settings_search)) },
             trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("×") } })
         CompositionLocalProvider(LocalSettingsQuery provides query.trim(), LocalSettingsPage provides page,
-            LocalSettingsNavigate provides onPageChange) {
+            LocalSettingsNavigate provides { id: String -> focus.clearFocus(); onPageChange(id) }) {
             key(page) {
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(if (page == null) rootScroll else rememberScrollState()).padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(if (page == null) 0.dp else 12.dp)) {
-                    SettingsSection(if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th") "ทั่วไป" else "General")
+                    val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
                     SettingsGroup("general", stringResource(R.string.profile_general),
-                        keywords = stringResource(R.string.profile_settings_theme_keywords),
-                        summary = if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th") "ธีมสว่าง มืด ตามระบบ" else "Light, dark, system theme") {
+                        keywords = stringResource(R.string.profile_settings_theme_keywords) + " language Thai English members membership content ภาษา ไทย อังกฤษ สมาชิก เนื้อหา",
+                        summary = if (thai) "ธีม ภาษา และการแสดงเนื้อหา" else "Theme, language and content") {
                         ThemeSetting(theme, saving, saveFailed, onThemeChange)
+                        generalContent()
                     }
                     libraryContent()
                     SettingsSection(if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th") "ความช่วยเหลือและข้อมูล" else "Help and information")
-                    SettingsGroup("diagnostics", stringResource(R.string.profile_diag), keywords = "diagnostics errors ระบบ ข้อผิดพลาด") {
-                        OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.profile_diag))
-                        }
-                    }
+                    SettingsGroup("diagnostics", stringResource(R.string.profile_diag),
+                        keywords = "diagnostics errors report research copy ระบบ ข้อผิดพลาด รายงาน ปัญหา วิจัย คัดลอก",
+                        summary = if (thai) "ดูและคัดลอกรายงานปัญหา" else "View and copy problem reports") { }
                 }
             }
         }
@@ -91,8 +93,8 @@ fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible:
         else -> Icons.Default.Info
     }
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { navigate(id) }
-        .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(icon, contentDescription = null)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -106,8 +108,8 @@ fun SettingsGroup(id: String, title: String, keywords: String = "", rootVisible:
 @Composable
 fun SettingsSection(title: String) {
     if (LocalSettingsPage.current == null && LocalSettingsQuery.current.isEmpty()) {
-        HorizontalDivider(Modifier.padding(top = 12.dp))
-        Text(title, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+        HorizontalDivider(Modifier.padding(top = 6.dp))
+        Text(title, Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

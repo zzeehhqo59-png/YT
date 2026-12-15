@@ -65,9 +65,9 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     var selected by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var homeScrollRequest by rememberSaveable { mutableIntStateOf(0) }
     var subScrollRequest by rememberSaveable { mutableIntStateOf(0) }
-    var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeSettingsPage = normalizedSettingsPage(settingsPage)
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var libraryOpen by rememberSaveable { mutableStateOf<String?>(null) }
     var playlistsOpen by rememberSaveable { mutableStateOf(false) }
@@ -106,7 +106,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val holder = rememberSaveableStateHolder()
     val destination = Destination.valueOf(selected)
     val channelUrl = channelStack.lastOrNull()
-    val settingsVisible = destination == Destination.PROFILE && settingsOpen && !downloadsOpen && channelUrl == null && !searchOpen && !diagnosticsOpen && libraryOpen == null && !playlistsOpen
+    val settingsVisible = destination == Destination.PROFILE && settingsOpen && !downloadsOpen && channelUrl == null && !searchOpen && libraryOpen == null && !playlistsOpen
     val globalShortsVisible = mode == PlaybackPresentation.MINI && destination == Destination.SHORTS && channelUrl == null && !searchOpen
     val channelShortsVisible = mode == PlaybackPresentation.MINI && channelUrl != null && channelShortId != null && !searchOpen
     val shortsVisible = globalShortsVisible || channelShortsVisible
@@ -259,8 +259,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         playlistsOpen = true
     }
     fun backSettings() {
-        if (settingsPage == "caption_style") settingsPage = "captions"
-        else if (settingsPage != null) settingsPage = null
+        if (settingsPage != null) settingsPage = null
         else settingsOpen = false
     }
     fun back() {
@@ -272,14 +271,13 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             searchOpen -> endSearch()
             playlistsOpen -> closePlaylists()
             libraryOpen != null -> libraryOpen = null
-            diagnosticsOpen -> diagnosticsOpen = false
             settingsOpen -> backSettings()
         }
     }
 
     LaunchedEffect(mode) { onWindowMode(mode) }
     BackHandler(mode != PlaybackPresentation.MINI || channelUrl != null || searchOpen ||
-        playlistsOpen || libraryOpen != null || diagnosticsOpen || settingsOpen || downloadsOpen) { back() }
+        playlistsOpen || libraryOpen != null || settingsOpen || downloadsOpen) { back() }
 
     if (inPip) {
         PipPlayer(watch.player)
@@ -372,7 +370,6 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                     }
                     commentsVideo = null
                     selected = it.name
-                    diagnosticsOpen = false
                     settingsOpen = false
                     settingsPage = null
                     libraryOpen = null
@@ -477,36 +474,28 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                         LibraryScreen(LibrarySection.valueOf(requireNotNull(libraryOpen)), local, library,
                             { libraryOpen = null }, ::openVideo, ::openChannel, ::playAll, ::downloadAll)
                     }
-                    diagnosticsOpen -> DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}",
-                        { diagnosticsOpen = false }, onClearDiagnostics, diagnosticStorage)
+                    settingsOpen && activeSettingsPage == "diagnostics" -> Box(
+                        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}",
+                            ::backSettings, onClearDiagnostics, diagnosticStorage)
+                    }
                     settingsOpen -> holder.SaveableStateProvider("settings") {
-                        val pageTitle = when (settingsPage) {
+                        val pageTitle = when (activeSettingsPage) {
                             "general" -> stringResource(io.github.zzeehhqo59.yt.feature.profile.R.string.profile_general)
-                            "language" -> if (thai) "ภาษาแอป" else "App language"
-                            "content" -> if (thai) "เนื้อหาและการแสดงผล" else "Content preferences"
-                            "playback" -> if (thai) "การเล่นวิดีโอและเสียง" else "Playback and audio"
-                            "quality" -> if (thai) "คุณภาพวิดีโอและข้อมูล" else "Quality and data"
-                            "shorts_settings" -> if (thai) "Shorts" else "Shorts"
-                            "gestures" -> if (thai) "ท่าทางและการควบคุม" else "Gestures and controls"
-                            "privacy" -> if (thai) "ประวัติและความเป็นส่วนตัว" else "History and privacy"
-                            "downloads" -> if (thai) "ดาวน์โหลด" else "Downloads"
+                            "playback" -> if (thai) "การเล่นและคุณภาพ" else "Playback and quality"
+                            "shorts_settings" -> "Shorts"
                             "captions" -> stringResource(R.string.caption_style_title)
-                            "caption_style" -> stringResource(R.string.caption_style_detail)
-                            "recommendations" -> stringResource(R.string.rec_title)
-                            "data" -> stringResource(R.string.backup_title)
-                            "storage" -> stringResource(R.string.cache_title)
-                            "diagnostics" -> stringResource(io.github.zzeehhqo59.yt.feature.profile.R.string.profile_diag)
+                            "recommendations" -> if (thai) "คำแนะนำและความเป็นส่วนตัว" else "Recommendations and privacy"
+                            "downloads" -> if (thai) "ดาวน์โหลด" else "Downloads"
+                            "data" -> if (thai) "ข้อมูลและพื้นที่จัดเก็บ" else "Data and storage"
                             else -> null
                         }
-                        ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange,
-                            { diagnosticsOpen = true }, ::backSettings,
-                            page = settingsPage, pageTitle = pageTitle, onPageChange = { settingsPage = it }) {
-                            SettingsGroup("language", if (thai) "ภาษาแอป" else "App language",
-                                keywords = "language thai english ภาษา ไทย อังกฤษ",
-                                summary = if (thai) "ไทย อังกฤษ หรือตามระบบ" else "Thai, English, or system") { AppLanguageControls() }
-                            SettingsGroup("content", if (thai) "เนื้อหาและการแสดงผล" else "Content preferences",
-                                keywords = "members membership สมาชิก เนื้อหา",
-                                summary = if (thai) "แสดงหรือซ่อนเนื้อหาสำหรับสมาชิก" else "Members-only content visibility") {
+                        ProfileScreen(state.theme, state.saving, state.saveFailed, onThemeChange, ::backSettings,
+                            page = activeSettingsPage, pageTitle = pageTitle, onPageChange = { settingsPage = it },
+                            generalContent = {
+                                SettingsSubheading(if (thai) "ภาษา" else "Language")
+                                AppLanguageControls()
+                                SettingsSubheading(if (thai) "เนื้อหา" else "Content")
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(stringResource(R.string.content_members_title))
@@ -525,55 +514,58 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                                     })
                                 }
                                 if (contentSaveFailed) Text(stringResource(R.string.content_members_failed), color = MaterialTheme.colorScheme.error)
-                            }
-                            SettingsSection(if (thai) "ความเป็นส่วนตัวและการเรียนรู้" else "Privacy and learning")
-                            SettingsGroup("privacy", if (thai) "ประวัติและความเป็นส่วนตัว" else "History and privacy",
-                                keywords = "history privacy pause delete watch search resume ประวัติ ค้นหา รับชม หยุดบันทึก ล้าง",
-                                summary = if (thai) "การบันทึกและล้างประวัติ" else "Save or clear watch and search history") { HistoryPrivacyControls(library) }
-                            SettingsGroup("recommendations", stringResource(R.string.rec_title), keywords = "learning recommendations hidden blocked reset explore diversity refresh เรียนรู้ แนะนำ ซ่อน บล็อก รีเซ็ต สำรวจ ความหลากหลาย เปลี่ยนฟีด",
-                                summary = if (thai) "การเรียนรู้ คลิปที่ซ่อน และช่องที่บล็อก" else "Learning, hidden videos, blocked channels") { RecommendationControls(recommendations); DiscoverySettings(recommendations); FeedCategorySettings(recommendations) }
-                            SettingsSection(if (thai) "วิดีโอและเสียง" else "Video and audio")
-                            SettingsGroup("playback", if (thai) "การเล่นวิดีโอและเสียง" else "Playback and audio",
-                                keywords = "background pip autoplay speed resume screen audio เล่นเบื้องหลัง ปิดหน้าจอ หน้าต่างลอย ความเร็ว เล่นต่อ เสียง คืนค่า",
-                                summary = if (thai) "เบื้องหลัง หน้าต่างลอย ความเร็ว เล่นต่อ" else "Background, PiP, speed, resume") {
+                            }) {
+                            SettingsSection(if (thai) "การรับชม" else "Viewing")
+                            SettingsGroup("playback", if (thai) "การเล่นและคุณภาพ" else "Playback and quality",
+                                keywords = "background pip autoplay speed resume screen audio quality resolution data 4k 1080p wifi seek double tap timeout gestures เล่นเบื้องหลัง ปิดหน้าจอ หน้าต่างลอย ความเร็ว เล่นต่อ เสียง คืนค่า ความละเอียด คุณภาพ เน็ต ประหยัดข้อมูล ไวไฟ ท่าทาง แตะสองครั้ง ข้ามเวลา ซ่อนปุ่ม",
+                                summary = if (thai) "ความเร็ว คุณภาพ เบื้องหลัง และการควบคุม" else "Speed, resolution, background and controls") {
+                                Text(if (thai) "การเล่นวิดีโอและเสียง" else "Playback and audio", style = MaterialTheme.typography.titleMedium)
                                 AdvancedPlaybackControls(watch, pipSupported)
                                 PlaybackDefaultsControls(watch)
+                                SettingsSubheading(if (thai) "คุณภาพวิดีโอและข้อมูล" else "Quality and data")
+                                QualityAndDataControls(watch)
+                                SettingsSubheading(if (thai) "ท่าทางและการควบคุม" else "Gestures and controls")
+                                PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
+                                PlayerControlSettings(watch)
                                 PlaybackResetControls(watch)
                             }
-                            SettingsGroup("quality", if (thai) "คุณภาพวิดีโอและข้อมูล" else "Quality and data",
-                                keywords = "quality resolution data prefetch shorts 4k 1080p ความละเอียด คุณภาพ เน็ต เตรียมคลิป ประหยัดข้อมูล",
-                                summary = if (thai) "ความละเอียดเริ่มต้นและเตรียมคลิปล่วงหน้า" else "Default resolution and prefetch") { QualityAndDataControls(watch) }
                             SettingsGroup("shorts_settings", "Shorts", keywords = "shorts preload repeat speed ช็อต คลิปสั้น เร็ว โหลดล่วงหน้า คลิปซ้ำ",
-                                summary = if (thai) "ประสิทธิภาพ การโหลดล่วงหน้า ป้องกันคลิปซ้ำ" else "Performance, preload, repeat prevention") {
+                                summary = if (thai) "โหลดล่วงหน้าและป้องกันคลิปซ้ำ" else "Preload and repeat prevention") {
                                 ShortsPerformanceControls(watch)
                                 ShortsRepeatSettings(recommendations)
                             }
-                            SettingsGroup("gestures", if (thai) "ท่าทางและการควบคุม" else "Gestures and controls",
-                                keywords = "seek double tap timeout แตะสองครั้ง ข้ามเวลา ซ่อนปุ่ม",
-                                summary = if (thai) "แตะสองครั้ง ระยะเวลาซ่อนปุ่ม" else "Double tap, controls timeout") {
-                                PlaybackGestureSettings(seekSeconds, seekFailed, watch::selectSeekSeconds)
-                                PlayerControlSettings(watch)
-                            }
-                            SettingsGroup("captions", stringResource(R.string.caption_style_title), keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง",
+                            SettingsGroup("captions", stringResource(R.string.caption_style_title),
+                                keywords = "CC subtitles captions font color background คำบรรยาย ซับ ตัวอักษร สี พื้นหลัง",
                                 summary = if (thai) "ภาษา ขนาด สี พื้นหลัง" else "Language, size, color, background") {
                                 CaptionPreferenceControls(playback.captionAppearance, captionDefaults, watch::selectCaptionDefaults,
-                                    { settingsPage = "caption_style" }, playback.languageSaveFailed)
+                                    playback.languageSaveFailed)
+                                SettingsSubheading(stringResource(R.string.caption_style_detail))
+                                CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance, showPreview = false)
                             }
-                            SettingsGroup("caption_style", stringResource(R.string.caption_style_detail), rootVisible = false) {
-                                CaptionStyleControls(playback.captionAppearance, watch::selectCaptionAppearance)
+                            SettingsGroup("recommendations", if (thai) "คำแนะนำและความเป็นส่วนตัว" else "Recommendations and privacy",
+                                keywords = "learning recommendations hidden blocked reset explore diversity refresh feed categories history privacy pause delete watch search resume เรียนรู้ แนะนำ ซ่อน บล็อก รีเซ็ต สำรวจ ความหลากหลาย เปลี่ยนฟีด หมวดหมู่ฟีด ประวัติ ค้นหา รับชม หยุดบันทึก ล้าง",
+                                summary = if (thai) "การเรียนรู้ ฟีด การบล็อก และประวัติ" else "Learning, feed, blocked channels and history") {
+                                Text(stringResource(R.string.rec_title), style = MaterialTheme.typography.titleMedium)
+                                RecommendationControls(recommendations)
+                                DiscoverySettings(recommendations)
+                                FeedCategorySettings(recommendations)
+                                SettingsSubheading(if (thai) "ประวัติและความเป็นส่วนตัว" else "History and privacy")
+                                HistoryPrivacyControls(library)
                             }
-                            SettingsSection(if (thai) "ข้อมูลและพื้นที่จัดเก็บ" else "Data and storage")
+                            SettingsSection(if (thai) "ข้อมูล" else "Data")
                             SettingsGroup("downloads", if (thai) "ดาวน์โหลด" else "Downloads",
                                 keywords = "offline download wifi audio quality storage ออฟไลน์ ดาวน์โหลด ไวไฟ เสียง พื้นที่",
                                 summary = if (thai) "คุณภาพ Wi-Fi และจัดการไฟล์" else "Quality, Wi-Fi, manage files") {
                                 DownloadSettingsControls(offline)
                             }
-                            SettingsGroup("data", stringResource(R.string.backup_title), keywords = "Google Takeout import export backup ZIP นำเข้า ส่งออก สำรองข้อมูล ประวัติ",
-                                summary = if (thai) "นำเข้า ส่งออก สำรองข้อมูลในเครื่อง" else "Import, export, local backup") {
+                            SettingsGroup("data", if (thai) "ข้อมูลและพื้นที่จัดเก็บ" else "Data and storage",
+                                keywords = "Google Takeout import export backup ZIP cache storage clear นำเข้า ส่งออก สำรองข้อมูล ประวัติ แคช พื้นที่ ล้างข้อมูล",
+                                summary = if (thai) "สำรอง นำเข้า ส่งออก และล้างแคช" else "Backup, import, export and cache") {
+                                Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.titleMedium)
                                 BackupControls(local.loaded)
+                                SettingsSubheading(stringResource(R.string.cache_title))
+                                FeedCacheControls(home, subscriptions)
                             }
-                            SettingsGroup("storage", stringResource(R.string.cache_title), keywords = "cache storage clear แคช พื้นที่ ล้างข้อมูล",
-                                summary = if (thai) "ล้างแคชโดยไม่ลบข้อมูลส่วนตัว" else "Clear cache without deleting personal data") { FeedCacheControls(home, subscriptions) }
                         }
                     }
                     else -> holder.SaveableStateProvider("you") {

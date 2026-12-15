@@ -258,6 +258,8 @@ internal fun DownloadSettingsControls(store: OfflineStore) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) save { store.selectRecoveryFolder(uri); Unit }
     }
+    Text(if (thai) "ดาวน์โหลดเฉพาะเนื้อหาที่คุณมีสิทธิ์บันทึกหรือได้รับอนุญาต" else "Download only content you have permission to save.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SettingsChoice(if (thai) "คุณภาพดาวน์โหลดเริ่มต้น" else "Default download quality",
         if (thai) "เลือกไว้ในหน้าดาวน์โหลดตามสตรีมที่มีจริง" else "Preselect quality in the download dialog using available streams.",
         quality, OfflineStore.DOWNLOAD_QUALITIES,
