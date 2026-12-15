@@ -12,7 +12,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import io.github.zzeehhqo59.yt.core.model.*
-import io.github.zzeehhqo59.yt.core.diagnostics.Operation
+import io.github.zzeehhqo59.yt.core.diagnostics.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +54,8 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             store.lock(videoId).withLock itemLock@ {
                 val row = store.entry(videoId) ?: return@itemLock Result.success()
                 if (!store.active(videoId, revision)) return@itemLock Result.success()
+                var phase = Operation.DOWNLOAD_RESOLVE
+                var phaseStart = android.os.SystemClock.elapsedRealtime()
                 try {
                     checkWifi(row)
                     notifyForeground(row, 0, 0)
@@ -84,7 +86,9 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     var sampleTime = 0L
                     var sampleBytes = 0L
                     var rate = 0L
+                    phase = Operation.DOWNLOAD_TRANSFER
                     val transferAt = android.os.SystemClock.elapsedRealtime()
+                    phaseStart = transferAt
                     withDownloadCalls { calls ->
                     for ((index, track) in tracks.withIndex()) {
                         ensureActive()
@@ -123,10 +127,19 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     ensureActive()
                     if (!store.active(videoId, revision)) throw CancellationException()
                     store.progress(videoId, revision, finished, finished, finalizing = true)
+                    phase = Operation.DOWNLOAD_ARCHIVE
                     val archiveAt = android.os.SystemClock.elapsedRealtime()
-                    store.complete(row.copy(video = plan.video.copy(isShort = row.video.isShort || plan.video.isShort), status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
+                    phaseStart = archiveAt
+                    val completed = store.complete(row.copy(video = plan.video.copy(isShort = row.video.isShort || plan.video.isShort), status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
                         actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED), revision)
-                    AppGraph.diagnostics.timing(Operation.DOWNLOAD_ARCHIVE, android.os.SystemClock.elapsedRealtime() - archiveAt, finished)
+                    if (completed) {
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - archiveAt
+                        val archived = store.entry(videoId)?.shared != null
+                        AppGraph.diagnostics.timing(Operation.DOWNLOAD_FINALIZE, elapsed, finished)
+                        if (archived) AppGraph.diagnostics.timing(Operation.DOWNLOAD_ARCHIVE, elapsed, finished)
+                        else if (store.recoveryFolder.value != null) AppGraph.diagnostics.report(
+                            ErrorCode.DOWNLOAD, Operation.DOWNLOAD_ARCHIVE, DiagnosticReason.ARCHIVE_UNAVAILABLE, elapsed)
+                    }
                     Result.success()
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (failure: Exception) {
@@ -134,6 +147,21 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     if (!store.active(videoId, revision)) return@itemLock Result.success()
                     val transient = failure is IOException || failure is ForegroundUnavailable
                     val retry = failure is WaitingForWifi || (transient && row.failures < 2)
+                    val reason = when (failure) {
+                        is Unsupported, is DownloadTransferUnsupported -> DiagnosticReason.UNSUPPORTED
+                        is DownloadTransferNoSpace -> DiagnosticReason.NO_SPACE
+                        is WaitingForWifi -> DiagnosticReason.WAITING_WIFI
+                        is ForegroundUnavailable -> DiagnosticReason.FOREGROUND
+                        is IOException -> DiagnosticReason.IO
+                        else -> when ((failure as? io.github.zzeehhqo59.yt.engine.extractor_api.ExtractionFailure)?.kind) {
+                            io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind.RATE_LIMITED -> DiagnosticReason.RATE_LIMITED
+                            io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind.NETWORK -> DiagnosticReason.NETWORK
+                            else -> DiagnosticReason.UNKNOWN
+                        }
+                    }
+                    AppGraph.diagnostics.report(ErrorCode.DOWNLOAD, phase, reason,
+                        android.os.SystemClock.elapsedRealtime() - phaseStart,
+                        if (retry) DiagnosticOutcome.RETRY else DiagnosticOutcome.ERROR)
                     store.update(videoId, revision) { it.copy(status = if (retry) OfflineStatus.QUEUED else OfflineStatus.FAILED,
                         failures = if (transient) row.failures + 1 else row.failures,
                         error = when (failure) { is Unsupported, is DownloadTransferUnsupported -> "unsupported"; is DownloadTransferNoSpace -> "space"; is WaitingForWifi -> "wifi"; is ForegroundUnavailable -> "foreground"; else -> "network" }) }
