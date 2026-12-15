@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.zzeehhqo59.yt"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 29
-        versionName = "0.9.7"
+        versionCode = 30
+        versionName = "0.9.8"
         buildConfigField("String", "EXTRACTOR_VERSION", "\"${libs.versions.newpipe.get()}\"")
     }
     buildTypes {

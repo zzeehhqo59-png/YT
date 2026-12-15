@@ -49,7 +49,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
                 else {
                     Text(stringResource(if (feed.limited) R.string.shorts_limited else R.string.shorts_empty), color = Color.White)
                     feed.error?.let { Text(it, color = Color.LightGray, style = MaterialTheme.typography.bodySmall) }
-                    Button(onClick = more) { Text(stringResource(R.string.shorts_retry)) }
+                    Button(onClick = if (feed.exhausted) refresh else more) { Text(stringResource(if (feed.exhausted) R.string.shorts_refresh else R.string.shorts_retry)) }
                 }
             }
         }
@@ -112,6 +112,7 @@ fun ShortsScreen(feed: ShortsFeedState, playback: WatchState, player: Player,
 private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState, player: Player,
                       toggle: () -> Unit, onChannel: (String) -> Unit, onDescription: () -> Unit, onComments: () -> Unit, channelEntry: Boolean, actions: @Composable ColumnScope.(VideoSummary) -> Unit) {
     val ready = active && playback.phase == WatchPhase.READY
+    val toggleLabel = stringResource(if (playback.playRequested) WatchR.string.watch_pause else WatchR.string.watch_play)
     var progress by remember(video.id) { mutableFloatStateOf(0f) }
     LaunchedEffect(active, ready) {
         if (!ready) return@LaunchedEffect
@@ -134,10 +135,12 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                 }
             }, update = { it.player = player; applyCaptionAppearance(it, playback) }, onReset = null, onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize())
-            Box(Modifier.matchParentSize().clickable(onClick = toggle))
+            Box(Modifier.matchParentSize().clickable(onClickLabel = toggleLabel, onClick = toggle))
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(128.dp)
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .82f)))))
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(88.dp)
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .72f), Color.Transparent))))
         Text(stringResource(R.string.shorts_title), color = Color.White, style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.align(Alignment.TopStart).padding(start = if (channelEntry) 56.dp else 16.dp, top = 16.dp))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 68.dp, bottom = 12.dp),

@@ -2,7 +2,9 @@ package io.github.zzeehhqo59.yt.feature.profile
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.os.PersistableBundle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +34,8 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
             else -> events
         }
     }
+    val copiedMessage = stringResource(R.string.diag_copied)
+    val failedMessage = stringResource(R.string.diag_copy_failed)
     fun copy(text: String) {
         copyStatus = runCatching {
             val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
@@ -40,6 +44,7 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
             clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
             clipboard.setPrimaryClip(clip)
         }.isSuccess
+        Toast.makeText(context, if (copyStatus == true) copiedMessage else failedMessage, Toast.LENGTH_SHORT).show()
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.profile_clear)) },
@@ -77,7 +82,7 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
             }
             copyStatus?.let { Text(stringResource(if (it) R.string.diag_copied else R.string.diag_copy_failed),
                 color = if (it) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text(stringResource(R.string.diag_all)) })
                 FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text(stringResource(R.string.diag_errors)) })
                 FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text(stringResource(R.string.diag_performance)) })

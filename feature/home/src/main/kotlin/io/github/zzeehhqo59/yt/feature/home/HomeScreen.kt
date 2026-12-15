@@ -55,16 +55,20 @@ fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh
                     topicList.animateScrollToItem(0)
                 }
             }
-            FeedList(visibleState, topicList, refresh, more, retry, open, channel, Modifier.weight(1f)) {
+            val emptyMessage = if (effectiveTopic != BrowseTopic.HOME.name) null else if (personalized) {
+                if (thai) "ยังไม่มีคลิปแนะนำจากความสนใจ ลองค้นหา ดูวิดีโอ หรือติดตามช่อง"
+                else "No interest-based recommendations yet. Search, watch, or subscribe to channels."
+            } else {
+                if (thai) "เปิดการเรียนรู้ในตั้งค่าการแนะนำวิดีโอ หรือเลือกหมวดหมู่อื่นเพื่อดูคลิป"
+                else "Enable learning in recommendation settings, or choose another topic to browse."
+            }
+            FeedList(visibleState, topicList, refresh, more, retry, open, channel, Modifier.weight(1f), emptyMessage = emptyMessage) {
                 item {
                     Text(if (effectiveTopic == BrowseTopic.HOME.name) {
                         if (personalized) stringResource(R.string.feed_personalized)
                         else if (thai) "เปิดการเรียนรู้เพื่อรับคำแนะนำ" else "Enable learning for recommendations"
                     } else stringResource(R.string.feed_discovery), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (effectiveTopic == BrowseTopic.HOME.name && visibleState.loaded && visibleState.items.isEmpty() && visibleState.error == null) {
-                        Text(if (thai) "ยังไม่มีคลิปแนะนำจากความสนใจ ลองค้นหา ดูวิดีโอ หรือติดตามช่อง" else "No interest-based recommendations yet. Search, watch, or subscribe to channels.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-                    }
                 }
             }
         }

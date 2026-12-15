@@ -20,7 +20,7 @@ import io.github.zzeehhqo59.yt.engine.extractor_api.FailureKind
 @Composable
 internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit, more: () -> Unit,
                       retry: () -> Unit, open: (VideoSummary) -> Unit, channel: (String) -> Unit,
-                      modifier: Modifier = Modifier, shortGrid: Boolean = false, header: LazyListScope.() -> Unit = {}) {
+                      modifier: Modifier = Modifier, shortGrid: Boolean = false, emptyMessage: String? = null, header: LazyListScope.() -> Unit = {}) {
     val nearEnd by remember(list) {
         derivedStateOf {
             val info = list.layoutInfo
@@ -60,7 +60,7 @@ internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit
                 }
             } else items(state.items, key = { it.id }) { video -> VideoCard(video, channel) { open(video) } }
             if (state.loaded && state.items.isEmpty() && state.error == null && !state.loading) item {
-                Text(stringResource(R.string.feed_empty), Modifier.padding(20.dp))
+                Text(emptyMessage ?: stringResource(R.string.feed_empty), Modifier.padding(20.dp))
             }
             state.error?.let { error ->
                 item {
