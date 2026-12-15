@@ -9,7 +9,7 @@ import io.github.zzeehhqo59.yt.engine.extractor_newpipe.NewPipeAdapter
 
 /** One provider for the process. NewPipe's initialization is process-global. */
 internal object AppGraph {
-    val diagnostics = DiagnosticStore()
+    val diagnostics = DiagnosticStore(capacity = 200, build = BuildConfig.VERSION_NAME, androidApi = android.os.Build.VERSION.SDK_INT)
     @Volatile private var local: LocalLibrary? = null
     fun library(context: Context): LocalLibrary = local ?: synchronized(this) {
         local ?: LocalLibrary(context.applicationContext, diagnostics).also { local = it }

@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 
 enum class ErrorCode(val id: String) {
     SETTINGS_READ("YT-APP-001"),
@@ -22,11 +24,17 @@ enum class ErrorCode(val id: String) {
     RECOMMENDATION("YT-REC-001"),
     SHORTS("YT-SHT-001"),
     PREFETCH("YT-PRE-001"),
-    TIMING("YT-PERF-001")
+    TIMING("YT-PERF-001"),
+    DOWNLOAD("YT-DL-001"),
+    OBSERVATION("YT-OBS-001")
 }
 
 // Only allow predefined operations. Never log request URLs, tokens or user content.
-enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, HOME_FEED, CHANNEL_DETAILS, CHANNEL_UPLOADS, VIDEO_DETAILS, RESOLVE_STREAM, REFRESH_STREAM, PLAY, LOAD_HISTORY, LOCAL_LIBRARY, FEED_CACHE, READ_PLAYBACK_SETTINGS, WRITE_PLAYBACK_SETTINGS, SUBSCRIPTION_FEED, RECOMMENDATION_READ, RECOMMENDATION_WRITE, RECOMMENDATION_FEED, SHORTS_FEED, SHORTS_PREFETCH, COMMENTS, DOWNLOAD_RESOLVE, DOWNLOAD_TRANSFER, DOWNLOAD_ARCHIVE }
+enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, HOME_FEED, CHANNEL_DETAILS, CHANNEL_UPLOADS, VIDEO_DETAILS, RESOLVE_STREAM, REFRESH_STREAM, PLAY, LOAD_HISTORY, LOCAL_LIBRARY, FEED_CACHE, READ_PLAYBACK_SETTINGS, WRITE_PLAYBACK_SETTINGS, SUBSCRIPTION_FEED, RECOMMENDATION_READ, RECOMMENDATION_WRITE, RECOMMENDATION_FEED, SHORTS_FEED, SHORTS_PREFETCH, COMMENTS, DOWNLOAD_RESOLVE, DOWNLOAD_TRANSFER, DOWNLOAD_ARCHIVE, PLAY_READY, SHORTS_SEARCH, SHORTS_CHANNEL, HOME_RELATED, HOME_SUBSCRIPTION, HOME_TOPIC }
+
+enum class DiagnosticOutcome { ERROR, SUCCESS, EMPTY, RETRY, CANCELLED }
+enum class DiagnosticReason { NETWORK, RATE_LIMITED, EXPIRED_PAGE, PROVIDER, UNSUPPORTED, NO_SPACE, WAITING_WIFI, FOREGROUND, IO, UNKNOWN }
+enum class DiagnosticStorage { MEMORY_ONLY, LOADING, PENDING, SAVED, UNAVAILABLE }
 
 data class DiagnosticEvent(
     val code: ErrorCode,
@@ -34,26 +42,99 @@ data class DiagnosticEvent(
     val traceId: String,
     val timestampMillis: Long,
     val durationMillis: Long? = null,
-    val byteCount: Long? = null
+    val byteCount: Long? = null,
+    val outcome: DiagnosticOutcome = if (code == ErrorCode.TIMING || code == ErrorCode.OBSERVATION) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.ERROR,
+    val reason: DiagnosticReason? = null,
+    val itemCount: Int? = null,
+    val build: String = "unknown",
+    val androidApi: Int? = null
 )
 
-class DiagnosticStore(private val capacity: Int = 100) {
-    init { require(capacity > 0) }
-
+/** Bounded local research records. Persisted snapshots contain only typed fields, never raw exception text. */
+class DiagnosticStore(private val capacity: Int = 100, private val build: String = "unknown",
+                      private val androidApi: Int? = null, private val clock: () -> Long = System::currentTimeMillis) {
+    init { require(capacity in 1..200); require(DiagnosticReport.validBuild(build)) }
+    private val lock = Any()
     private val mutableEvents = MutableStateFlow<List<DiagnosticEvent>>(emptyList())
     val events: StateFlow<List<DiagnosticEvent>> = mutableEvents.asStateFlow()
+    private val mutableStorage = MutableStateFlow(DiagnosticStorage.MEMORY_ONLY)
+    val storage: StateFlow<DiagnosticStorage> = mutableStorage.asStateFlow()
+    private val changes = Channel<Unit>(Channel.CONFLATED)
+    private var attached = false
+    private var generation = 0L
+    private var clearGeneration = 0L
 
-    fun report(code: ErrorCode, operation: Operation): DiagnosticEvent {
-        val event = DiagnosticEvent(code, operation, UUID.randomUUID().toString(), System.currentTimeMillis())
-        mutableEvents.update { (listOf(event) + it).take(capacity) }
+    private fun retained(rows: List<DiagnosticEvent>): List<DiagnosticEvent> {
+        val now = clock()
+        return rows.filter { it.timestampMillis in (now - 7L * 86_400_000L)..now }
+            .distinctBy { it.traceId }.sortedByDescending { it.timestampMillis }.take(capacity)
+    }
+
+    /** Call once per process. Loading, coalescing and atomic writes run off the UI thread. */
+    fun attach(scope: CoroutineScope, disk: DiagnosticDisk) {
+        synchronized(lock) {
+            if (attached) return
+            attached = true
+            mutableStorage.value = DiagnosticStorage.LOADING
+        }
+        scope.launch(Dispatchers.IO) {
+            val startingClear = synchronized(lock) { clearGeneration }
+            val restored = try { disk.read() } catch (_: Exception) { emptyList() }
+            synchronized(lock) {
+                if (startingClear == 0L && clearGeneration == startingClear)
+                    mutableEvents.value = retained(mutableEvents.value + restored)
+                generation++
+                mutableStorage.value = DiagnosticStorage.PENDING
+                changes.trySend(Unit)
+            }
+            for (signal in changes) {
+                val (version, snapshot) = synchronized(lock) {
+                    val rows = retained(mutableEvents.value)
+                    mutableEvents.value = rows
+                    generation to rows
+                }
+                val saved = try { disk.write(snapshot); true } catch (_: Exception) { false }
+                synchronized(lock) {
+                    if (generation == version) mutableStorage.value = if (saved) DiagnosticStorage.SAVED else DiagnosticStorage.UNAVAILABLE
+                }
+            }
+        }
+    }
+
+    fun report(code: ErrorCode, operation: Operation, reason: DiagnosticReason? = null,
+               durationMillis: Long? = null, outcome: DiagnosticOutcome = DiagnosticOutcome.ERROR): DiagnosticEvent =
+        record(code, operation, durationMillis, null, outcome, reason, null)
+
+    fun timing(operation: Operation, durationMillis: Long, byteCount: Long? = null) {
+        record(ErrorCode.TIMING, operation, durationMillis, byteCount, DiagnosticOutcome.SUCCESS, null, null)
+    }
+
+    fun observe(operation: Operation, durationMillis: Long, itemCount: Int,
+                outcome: DiagnosticOutcome = if (itemCount == 0) DiagnosticOutcome.EMPTY else DiagnosticOutcome.SUCCESS) {
+        record(ErrorCode.OBSERVATION, operation, durationMillis, null, outcome, null, itemCount)
+    }
+
+    private fun record(code: ErrorCode, operation: Operation, elapsed: Long?, bytes: Long?,
+                       outcome: DiagnosticOutcome, reason: DiagnosticReason?, count: Int?): DiagnosticEvent {
+        val event = DiagnosticEvent(code, operation, UUID.randomUUID().toString(), clock(),
+            elapsed?.coerceAtLeast(0L), bytes?.coerceAtLeast(0L), outcome, reason,
+            count?.coerceAtLeast(0), build, androidApi)
+        synchronized(lock) {
+            mutableEvents.value = retained(listOf(event) + mutableEvents.value)
+            changed()
+        }
         return event
     }
-
-    /** Numeric-only local performance data: no titles, URLs, video IDs or headers. */
-    fun timing(operation: Operation, durationMillis: Long, byteCount: Long? = null) {
-        val event = DiagnosticEvent(ErrorCode.TIMING, operation, UUID.randomUUID().toString(),
-            System.currentTimeMillis(), durationMillis.coerceAtLeast(0L), byteCount?.coerceAtLeast(0L))
-        mutableEvents.update { (listOf(event) + it).take(capacity) }
+    private fun changed() {
+        generation++
+        if (attached) {
+            mutableStorage.value = DiagnosticStorage.PENDING
+            changes.trySend(Unit)
+        }
     }
-    fun clear() { mutableEvents.value = emptyList() }
+    fun clear() = synchronized(lock) {
+        clearGeneration++
+        mutableEvents.value = emptyList()
+        changed()
+    }
 }
