@@ -32,4 +32,7 @@
     <string name="diag_count">%1$d of %2$d records</string>
     <string name="diag_items">Items: %1$d</string>
     <string name="diag_no_matching">No matching records</string>
+    <string name="settings_no_results">No matching settings</string>
+    <string name="settings_try_search">Try a shorter search or choose a category.</string>
+    <string name="settings_clear_search">Clear search</string>
 </resources>

@@ -11,6 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +27,7 @@ import io.github.zzeehhqo59.yt.core.diagnostics.*
 fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack: () -> Unit, onClear: () -> Unit,
                       storage: DiagnosticStorage = DiagnosticStorage.MEMORY_ONLY) {
     val context = LocalContext.current
-    var filter by remember { mutableStateOf(0) }
+    var filter by rememberSaveable { mutableStateOf(0) }
     var preview by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var copyStatus by remember { mutableStateOf<Boolean?>(null) }
@@ -59,13 +63,17 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
             confirmButton = { TextButton(onClick = { copy(report); preview = null }) { Text(stringResource(R.string.diag_copy)) } },
             dismissButton = { TextButton(onClick = { preview = null }) { Text(stringResource(R.string.diag_cancel)) } })
     }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.profile_back))
+            }
+            Text(stringResource(R.string.profile_diag_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         item {
-            TextButton(onClick = onBack) { Text(stringResource(R.string.profile_back)) }
-            Text(stringResource(R.string.profile_diag_title), style = MaterialTheme.typography.headlineSmall)
             Text(buildLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.diag_privacy), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(when (storage) {
                 DiagnosticStorage.LOADING, DiagnosticStorage.PENDING -> R.string.diag_saving
                 DiagnosticStorage.SAVED -> R.string.diag_saved
@@ -82,6 +90,8 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
             }
             copyStatus?.let { Text(stringResource(if (it) R.string.diag_copied else R.string.diag_copy_failed),
                 color = if (it) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
+            Text(stringResource(R.string.diag_privacy), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text(stringResource(R.string.diag_all)) })
                 FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text(stringResource(R.string.diag_errors)) })
@@ -111,4 +121,5 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
             }
         }
     }
+}
 }

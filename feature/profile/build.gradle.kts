@@ -23,4 +23,5 @@ dependencies {
     implementation(project(":core:settings"))
     implementation(project(":core:diagnostics"))
     implementation(project(":designsystem"))
+    testImplementation(libs.junit)
 }
