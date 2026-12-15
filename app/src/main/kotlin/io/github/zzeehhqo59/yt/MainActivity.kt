@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
             SideEffect { trimCaches = { home.trimMemory(); channel.trimMemory(); search.trimMemory(); subscriptions.trimMemory(); shorts.trimMemory(); watch.clearPrefetch() } }
             val state by vm.state.collectAsStateWithLifecycle()
             val events by vm.diagnostics.events.collectAsStateWithLifecycle()
+            val diagnosticStorage by vm.diagnostics.storage.collectAsStateWithLifecycle()
             val playback by watch.state.collectAsStateWithLifecycle()
             val advanced by watch.advanced.collectAsStateWithLifecycle()
             LaunchedEffect(playback.playing, playback.audioOnly, inPip, advanced.keepScreenOn, started) {
@@ -146,7 +147,7 @@ class MainActivity : ComponentActivity() {
                     }
                 } else AppShell(state, events, vm::changeTheme, vm.diagnostics::clear, search, home, channel, subscriptions,
                     library, watch, playback, { mode -> applyPlaybackWindow(mode); applyBarContrast(dark) }, recommendations, shorts, inPip = inPip,
-                    pipSupported = supportsPip(), onPip = { enterPip(watch) })
+                    pipSupported = supportsPip(), onPip = { enterPip(watch) }, diagnosticStorage = diagnosticStorage)
             }
         }
     }

@@ -56,7 +56,8 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                       library: LocalLibrary, watch: WatchViewModel, playback: WatchState,
                       onWindowMode: (PlaybackPresentation) -> Unit, recommendations: RecommendationStore,
                       shorts: ShortsFeedViewModel, inPip: Boolean = false,
-                      pipSupported: Boolean = false, onPip: () -> Unit = {}) {
+                      pipSupported: Boolean = false, onPip: () -> Unit = {},
+                      diagnosticStorage: io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStorage = io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticStorage.MEMORY_ONLY) {
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     var commentsVideo by rememberSaveable { mutableStateOf<String?>(null) }
     val commentsVm: CommentsViewModel = viewModel(factory = remember { CommentsViewModel.factory(AppGraph.extractor, AppGraph.diagnostics) })
@@ -477,7 +478,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
                             { libraryOpen = null }, ::openVideo, ::openChannel, ::playAll, ::downloadAll)
                     }
                     diagnosticsOpen -> DiagnosticsScreen(events, "YT ${BuildConfig.VERSION_NAME} · NewPipe ${BuildConfig.EXTRACTOR_VERSION}",
-                        { diagnosticsOpen = false }, onClearDiagnostics)
+                        { diagnosticsOpen = false }, onClearDiagnostics, diagnosticStorage)
                     settingsOpen -> holder.SaveableStateProvider("settings") {
                         val pageTitle = when (settingsPage) {
                             "general" -> stringResource(io.github.zzeehhqo59.yt.feature.profile.R.string.profile_general)

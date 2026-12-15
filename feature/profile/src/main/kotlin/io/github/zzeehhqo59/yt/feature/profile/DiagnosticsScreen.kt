@@ -1,40 +1,107 @@
 package io.github.zzeehhqo59.yt.feature.profile
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticEvent
-import io.github.zzeehhqo59.yt.core.diagnostics.ErrorCode
+import io.github.zzeehhqo59.yt.core.diagnostics.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack: () -> Unit, onClear: () -> Unit) {
+fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack: () -> Unit, onClear: () -> Unit,
+                      storage: DiagnosticStorage = DiagnosticStorage.MEMORY_ONLY) {
+    val context = LocalContext.current
+    var filter by remember { mutableStateOf(0) }
+    var preview by remember { mutableStateOf<String?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var copyStatus by remember { mutableStateOf<Boolean?>(null) }
+    val visible = remember(events, filter) {
+        when (filter) {
+            1 -> events.filter { it.outcome == DiagnosticOutcome.ERROR || it.outcome == DiagnosticOutcome.RETRY }
+            2 -> events.filter { it.code == ErrorCode.TIMING || it.code == ErrorCode.OBSERVATION }
+            else -> events
+        }
+    }
+    fun copy(text: String) {
+        copyStatus = runCatching {
+            val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+            val clip = ClipData.newPlainText("YT Research Report", text)
+            // Suppress sensitive clipboard previews on Android 13+, without transmitting anything.
+            clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+            clipboard.setPrimaryClip(clip)
+        }.isSuccess
+    }
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+        title = { Text(stringResource(R.string.profile_clear)) },
+        text = { Text(stringResource(R.string.diag_clear_confirm)) },
+        confirmButton = { TextButton(onClick = { onClear(); confirmClear = false; copyStatus = null }) { Text(stringResource(R.string.profile_clear)) } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.diag_cancel)) } })
+    preview?.let { report ->
+        AlertDialog(onDismissRequest = { preview = null }, title = { Text(stringResource(R.string.diag_preview)) },
+            text = { LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                item { SelectionContainer { Text(report, style = MaterialTheme.typography.bodySmall) } }
+            } },
+            confirmButton = { TextButton(onClick = { copy(report); preview = null }) { Text(stringResource(R.string.diag_copy)) } },
+            dismissButton = { TextButton(onClick = { preview = null }) { Text(stringResource(R.string.diag_cancel)) } })
+    }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
         item {
             TextButton(onClick = onBack) { Text(stringResource(R.string.profile_back)) }
             Text(stringResource(R.string.profile_diag_title), style = MaterialTheme.typography.headlineSmall)
             Text(buildLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.diag_privacy), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(when (storage) {
+                DiagnosticStorage.LOADING, DiagnosticStorage.PENDING -> R.string.diag_saving
+                DiagnosticStorage.SAVED -> R.string.diag_saved
+                DiagnosticStorage.UNAVAILABLE -> R.string.diag_save_failed
+                DiagnosticStorage.MEMORY_ONLY -> R.string.diag_memory_only
+            }), style = MaterialTheme.typography.bodySmall)
         }
-        if (events.isEmpty()) item { Text(stringResource(R.string.profile_diag_empty)) }
-        else {
-            item {
-                OutlinedButton(onClick = onClear) { Text(stringResource(R.string.profile_clear)) }
+        item {
+            Button(onClick = { copy(DiagnosticReport.format(events, buildLabel)) }, Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.diag_copy_all))
             }
-            items(events, key = { it.traceId }) { event ->
-                Column {
-                    Text(event.code.id, color = if (event.code == ErrorCode.TIMING) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { preview = DiagnosticReport.format(events, buildLabel) }, Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.diag_preview))
+            }
+            copyStatus?.let { Text(stringResource(if (it) R.string.diag_copied else R.string.diag_copy_failed),
+                color = if (it) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text(stringResource(R.string.diag_all)) })
+                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text(stringResource(R.string.diag_errors)) })
+                FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text(stringResource(R.string.diag_performance)) })
+            }
+            Text(stringResource(R.string.diag_count, visible.size, events.size), style = MaterialTheme.typography.labelMedium)
+            if (events.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.profile_clear)) }
+        }
+        if (visible.isEmpty()) item { Text(stringResource(if (events.isEmpty()) R.string.profile_diag_empty else R.string.diag_no_matching)) }
+        items(visible, key = { it.traceId }) { event ->
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(event.code.id + " · " + event.outcome.name,
+                        color = if (event.outcome == DiagnosticOutcome.ERROR || event.outcome == DiagnosticOutcome.RETRY)
+                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleMedium)
                     Text(event.operation.name)
-                    event.durationMillis?.let { elapsed ->
-                        val bytes = event.byteCount
-                        Text("$elapsed ms" + if (bytes != null) " · $bytes B" else "", style = MaterialTheme.typography.bodySmall)
-                    }
+                    Text(java.time.Instant.ofEpochMilli(event.timestampMillis).toString() + " · " + event.build,
+                        style = MaterialTheme.typography.bodySmall)
+                    event.reason?.let { Text(it.name) }
+                    event.durationMillis?.let { elapsed -> Text("$elapsed ms", style = MaterialTheme.typography.bodySmall) }
+                    event.byteCount?.let { Text("$it B", style = MaterialTheme.typography.bodySmall) }
+                    event.itemCount?.let { Text(stringResource(R.string.diag_items, it), style = MaterialTheme.typography.bodySmall) }
                     Text(event.traceId, style = MaterialTheme.typography.bodySmall)
-                    HorizontalDivider(Modifier.padding(top = 8.dp))
+                    TextButton(onClick = { copy(DiagnosticReport.format(listOf(event), buildLabel)) }) { Text(stringResource(R.string.diag_copy)) }
                 }
             }
         }
