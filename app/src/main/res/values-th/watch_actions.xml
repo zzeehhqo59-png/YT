@@ -1,1 +1,9 @@
-<resources><string name="watch_action_save">เพลย์ลิสต์</string></resources>
+<resources>
+    <string name="watch_action_save">เพลย์ลิสต์</string>
+    <string name="watch_action_more">การดำเนินการเพิ่มเติม</string>
+    <string name="watch_action_add_playlist">เพิ่มในเพลย์ลิสต์</string>
+    <string name="watch_action_remove_later">นำออกจากดูภายหลัง</string>
+    <string name="watch_action_queue">คิวการเล่น</string>
+    <string name="watch_action_audio">เฉพาะเสียง</string>
+    <string name="watch_action_video">กลับไปเล่นวิดีโอ</string>
+</resources>

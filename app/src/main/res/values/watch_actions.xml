@@ -1,1 +1,9 @@
-<resources><string name="watch_action_save">Playlist</string></resources>
+<resources>
+    <string name="watch_action_save">Playlist</string>
+    <string name="watch_action_more">More video actions</string>
+    <string name="watch_action_add_playlist">Add to playlist</string>
+    <string name="watch_action_remove_later">Remove from Watch later</string>
+    <string name="watch_action_queue">Playback queue</string>
+    <string name="watch_action_audio">Audio only</string>
+    <string name="watch_action_video">Return to video</string>
+</resources>
