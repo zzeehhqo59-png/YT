@@ -12,6 +12,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import io.github.zzeehhqo59.yt.core.model.*
+import io.github.zzeehhqo59.yt.core.diagnostics.Operation
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,7 +58,9 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     checkWifi(row)
                     notifyForeground(row, 0, 0)
                     store.update(videoId, revision) { it.copy(status = OfflineStatus.DOWNLOADING, error = null) }
+                    val resolvingAt = android.os.SystemClock.elapsedRealtime()
                     val plan = AppGraph.extractor.playback(videoId)
+                    AppGraph.diagnostics.timing(Operation.DOWNLOAD_RESOLVE, android.os.SystemClock.elapsedRealtime() - resolvingAt)
                     if (plan.video.membersOnly || row.video.membersOnly) throw Unsupported()
                     val direct = plan.options.filter { it.kind in setOf(SourceKind.PROGRESSIVE, SourceKind.MERGED) }
                     val original = plan.audioTracks.firstOrNull { it.original }
@@ -81,11 +84,13 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     var sampleTime = 0L
                     var sampleBytes = 0L
                     var rate = 0L
+                    val transferAt = android.os.SystemClock.elapsedRealtime()
+                    withDownloadCalls { calls ->
                     for ((index, track) in tracks.withIndex()) {
                         ensureActive()
                         if (!store.active(videoId, revision)) throw CancellationException()
                         checkWifi(row)
-                        val bytes = OfflineTransfer(::request).transfer(directory, track, { current, expected ->
+                        val bytes = OfflineTransfer({ url, start, end, etag -> request(calls, url, start, end, etag) }).transfer(directory, track, { current, expected ->
                             ensureActive()
                             val now = android.os.SystemClock.elapsedRealtime()
                             val received = finished + current
@@ -112,15 +117,20 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         })
                         finished += bytes
                     }
+                    }
+                    AppGraph.diagnostics.timing(Operation.DOWNLOAD_TRANSFER, android.os.SystemClock.elapsedRealtime() - transferAt, finished)
                     checkWifi(row)
                     ensureActive()
                     if (!store.active(videoId, revision)) throw CancellationException()
                     store.progress(videoId, revision, finished, finished, finalizing = true)
+                    val archiveAt = android.os.SystemClock.elapsedRealtime()
                     store.complete(row.copy(video = plan.video.copy(isShort = row.video.isShort || plan.video.isShort), status = OfflineStatus.COMPLETE, bytes = finished, total = finished,
                         actualHeight = option?.height, merged = option?.kind == SourceKind.MERGED), revision)
+                    AppGraph.diagnostics.timing(Operation.DOWNLOAD_ARCHIVE, android.os.SystemClock.elapsedRealtime() - archiveAt, finished)
                     Result.success()
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (failure: Exception) {
+                    currentCoroutineContext().ensureActive()
                     if (!store.active(videoId, revision)) return@itemLock Result.success()
                     val transient = failure is IOException || failure is ForegroundUnavailable
                     val retry = failure is WaitingForWifi || (transient && row.failures < 2)
@@ -133,7 +143,7 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         } finally { serial.unlock() }
     }
 
-    private fun request(url: String, start: Long?, end: Long?, etag: String?): Response {
+    private fun request(calls: DownloadCalls, url: String, start: Long?, end: Long?, etag: String?): Response {
         val uri = URI(url)
         val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: throw Unsupported()
         if (uri.scheme != "https" || uri.userInfo != null || uri.port !in listOf(-1, 443) ||
@@ -143,7 +153,9 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             builder.header("Range", "bytes=$start-$end")
             if (etag != null) builder.header("If-Range", etag)
         }
-        return client.newCall(builder.build()).execute()
+        val call = client.newCall(builder.build())
+        calls.register(call)
+        return call.execute()
     }
 
     private fun foreground(row: OfflineEntry, bytes: Long, total: Long): ForegroundInfo {
