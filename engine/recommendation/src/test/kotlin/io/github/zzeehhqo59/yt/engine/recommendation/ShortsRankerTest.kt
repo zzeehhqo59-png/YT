@@ -29,6 +29,7 @@ class ShortsRankerTest {
             RecommendationSettings(enabled = false), 1000, listOf(a))
         assertEquals(setOf("b","c","d"), ranked.map { it.id }.toSet())
         assertNotEquals("one", ranked.first().channelName)
+        assertTrue((listOf(a) + ranked).zipWithNext().none { (x,y) -> x.channelName == y.channelName })
     }
     @Test fun independentExposureIdsStayExcludedWhenVisibleHistoryIsDeleted() {
         val watched = VideoSummary("aaaaaaaaaaa", "Watched", "one", null, 60, isShort = true)
@@ -46,9 +47,25 @@ class ShortsRankerTest {
         assertEquals(listOf(a), ShortsRanker.rank(listOf(a), LibrarySnapshot(), settings, 3000L))
         assertTrue(ShortsRanker.rank(listOf(a), LibrarySnapshot(), settings, 3000L, excluded = setOf(a.id)).isEmpty())
     }
-    @Test fun singleChannelInventoryStillReturnsVideos() {
+    @Test fun singleChannelInventoryDoesNotRepeatPreviousChannel() {
         val a = VideoSummary("a", "A", "one", null, 60, isShort = true)
-        assertEquals(listOf(a), ShortsRanker.rank(listOf(a), LibrarySnapshot(),
-            RecommendationSettings(enabled = false), 1000, listOf(a.copy(id = "old"))))
+        assertTrue(ShortsRanker.rank(listOf(a), LibrarySnapshot(),
+            RecommendationSettings(enabled = false), 1000, listOf(a.copy(id = "old"))).isEmpty())
+    }
+    @Test fun aliasesWithSameChannelNameDoNotRepeat() {
+        val a = VideoSummary("a", "A", "Same Channel", null, 60, isShort = true, channelUrl = "https://www.youtube.com/channel/UC123")
+        val b = a.copy(id = "b", channelUrl = "https://www.youtube.com/@same")
+        val c = a.copy(id = "c", channelName = "Other", channelUrl = null)
+        val result = ShortsRanker.rank(listOf(b,c), LibrarySnapshot(), RecommendationSettings(enabled = false), 1000, listOf(a))
+        assertEquals(listOf(c,b), result)
+        assertEquals(0, ShortsRanker.diverseCount(listOf(b), listOf(a)))
+    }
+    @Test fun imbalancedInventoryStopsInsteadOfCreatingConsecutiveRun() {
+        val one = VideoSummary("a", "A", "one", null, 60, isShort = true)
+        val many = (1..12).map { one.copy(id = "a$it") }
+        val other = one.copy(id = "b", channelName = "two")
+        val ranked = ShortsRanker.rank(many + other, LibrarySnapshot(), RecommendationSettings(enabled = false), 1000)
+        assertEquals(3, ranked.size)
+        assertTrue(ranked.zipWithNext().none { (x,y) -> x.channelName == y.channelName })
     }
 }

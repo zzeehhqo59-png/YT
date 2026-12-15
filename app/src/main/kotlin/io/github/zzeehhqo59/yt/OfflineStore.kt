@@ -21,7 +21,8 @@ internal data class OfflineEntry(
     val video: VideoSummary, val choice: OfflineChoice, val wifi: Boolean, val revision: String,
     val status: OfflineStatus = OfflineStatus.QUEUED, val bytes: Long = 0L, val total: Long = 0L,
     val actualHeight: Int? = null, val merged: Boolean = false, val error: String? = null,
-    val shared: SharedOfflineFiles? = null, val failures: Int = 0
+    val shared: SharedOfflineFiles? = null, val failures: Int = 0,
+    val bytesPerSecond: Long = 0L, val finalizing: Boolean = false
 )
 
 internal fun offlineChoices(plan: PlaybackPlan): List<OfflineChoice> {
@@ -197,14 +198,14 @@ internal class OfflineStore private constructor(context: Context) {
     @Synchronized internal fun update(id: String, revision: String, change: (OfflineEntry) -> OfflineEntry): Boolean {
         val old = entry(id) ?: return false
         if (!active(id, revision)) return false
-        put(change(old))
+        put(change(old).copy(bytesPerSecond = 0L, finalizing = false))
         return true
     }
 
-    @Synchronized internal fun progress(id: String, revision: String, bytes: Long, total: Long) {
+    @Synchronized internal fun progress(id: String, revision: String, bytes: Long, total: Long, bytesPerSecond: Long = 0L, finalizing: Boolean = false) {
         val old = entry(id) ?: return
         if (!active(id, revision)) return
-        rows.value = rows.value.map { if (it.video.id == id) old.copy(bytes = bytes, total = total) else it }
+        rows.value = rows.value.map { if (it.video.id == id) old.copy(bytes = bytes, total = total, bytesPerSecond = bytesPerSecond, finalizing = finalizing) else it }
     }
 
     suspend fun setWifi(value: Boolean) = withContext(Dispatchers.IO) {
@@ -246,7 +247,7 @@ internal class OfflineStore private constructor(context: Context) {
         synchronized(this@OfflineStore) {
             val old = entry(id) ?: return@synchronized
             if (old.status in setOf(OfflineStatus.QUEUED, OfflineStatus.DOWNLOADING)) {
-                put(old.copy(status = OfflineStatus.PAUSED))
+                put(old.copy(status = OfflineStatus.PAUSED, bytesPerSecond = 0L, finalizing = false))
                 work.cancelUniqueWork(workName(old))
             }
         }
