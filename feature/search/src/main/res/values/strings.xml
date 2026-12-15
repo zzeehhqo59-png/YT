@@ -12,4 +12,9 @@
     <string name="search_views">%1$s views</string>
     <string name="search_playback_pending">Video playback is not available in this development build.</string>
     <string name="search_close">Close</string>
+    <string name="search_clear_history_title">Clear search history?</string>
+    <string name="search_clear_history_message">Remove recent searches from this device? Recommendation learning is managed separately.</string>
+    <string name="search_cancel">Cancel</string>
+    <string name="search_clear_input">Clear search input</string>
+    <string name="search_edit_suggestion">Edit suggestion</string>
 </resources>

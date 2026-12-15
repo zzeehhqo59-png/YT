@@ -12,4 +12,9 @@
     <string name="search_views">การดู %1$s ครั้ง</string>
     <string name="search_playback_pending">รุ่นพัฒนานี้ยังไม่รองรับการเล่นวิดีโอ</string>
     <string name="search_close">ปิด</string>
+    <string name="search_clear_history_title">ล้างประวัติการค้นหา?</string>
+    <string name="search_clear_history_message">ลบรายการค้นหาล่าสุดในเครื่องหรือไม่? ข้อมูลการเรียนรู้คำแนะนำจัดการแยกต่างหาก</string>
+    <string name="search_cancel">ยกเลิก</string>
+    <string name="search_clear_input">ล้างข้อความค้นหา</string>
+    <string name="search_edit_suggestion">แก้ไขคำแนะนำการค้นหา</string>
 </resources>

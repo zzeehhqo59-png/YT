@@ -8,6 +8,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -49,6 +53,7 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
     var accepted by remember(videos) { mutableStateOf(false) }
     var busy by remember(videos) { mutableStateOf(false) }
     var error by remember(videos) { mutableStateOf(false) }
+    var folderError by remember { mutableStateOf(false) }
     var retry by remember(videos) { mutableIntStateOf(0) }
     val context = LocalContext.current
     val permissionPrefs = remember(context) { context.getSharedPreferences("yt_download_notifications", android.content.Context.MODE_PRIVATE) }
@@ -69,6 +74,18 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
         val choice = pendingChoice
         pendingChoice = null
         if (choice != null) submit(choice) else busy = false
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            busy = true
+            folderError = false
+            scope.launch {
+                try { store.selectRecoveryFolder(uri) }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { folderError = true }
+                finally { busy = false }
+            }
+        }
     }
     LifecycleStartEffect(context) {
         notificationAllowed = canNotify()
@@ -94,9 +111,19 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
             Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (videos.size == 1) videos.first().title else if (thai) "${valid.size} วิดีโอ" else "${valid.size} videos",
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (valid.size < videos.size) Text(if (thai) "ข้ามเนื้อหาที่มีข้อจำกัดการเข้าถึง" else "Restricted content excluded",
+                if (videos.any { it.membersOnly }) Text(if (thai) "ข้ามเนื้อหาที่มีข้อจำกัดการเข้าถึง" else "Restricted content excluded",
                     color = MaterialTheme.colorScheme.error)
-                if (!protected) Text(if (thai) "เลือกโฟลเดอร์กู้คืนใน การตั้งค่า > ดาวน์โหลด ก่อน เพื่อเก็บไฟล์ไว้หลังถอนแอป" else "Choose a recovery folder in Settings > Downloads first.")
+                if (!protected) {
+                    Text(if (thai) "เลือกโฟลเดอร์เฉพาะ YT บนเครื่องหรือ SD card เพื่อเก็บไฟล์ไว้หลังถอนแอป หากเคยดาวน์โหลดไว้ ให้เลือกโฟลเดอร์เดิม"
+                        else "Choose a dedicated YT folder on local storage or SD card. Select your existing folder to recover previous downloads.")
+                    OutlinedButton(onClick = { folderPicker.launch(null) }, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (thai) "เลือก / กู้คืนจากโฟลเดอร์" else "Choose / restore folder")
+                    }
+                }
+                if (folderError) Text(if (thai) "เลือกโฟลเดอร์ไม่สำเร็จ ตรวจสอบสิทธิ์ พื้นที่ว่าง หรือพักงานดาวน์โหลดเดิม"
+                    else "Could not authorize folder. Check permissions, storage, or pause active downloads.",
+                    color = MaterialTheme.colorScheme.error)
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error) {
                     Text(if (thai) "ตรวจสอบคุณภาพไม่สำเร็จ" else "Could not check available quality", color = MaterialTheme.colorScheme.error)
@@ -105,10 +132,15 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
                 if (protected && !loading && !error && choices.isEmpty()) Text(if (thai) "ไม่พบสตรีมที่รองรับการดาวน์โหลด" else "No supported downloadable streams")
                 if (valid.size > 1) Text(if (thai) "เลือกความละเอียดสูงสุด แต่ละคลิปใช้คุณภาพที่มีจริงไม่เกินที่เลือก"
                     else "Maximum quality; each video uses an available resolution at or below the selection", style = MaterialTheme.typography.bodySmall)
-                choices.forEach { choice ->
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { selected = choice }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = selected == choice, onClick = { selected = choice }, enabled = !busy)
-                        Text(if (choice.audioOnly) if (thai) "เฉพาะเสียง" else "Audio only" else "${choice.height}p")
+                Column(Modifier.selectableGroup()) {
+                    choices.forEach { choice ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(selected = selected == choice, enabled = !busy, role = Role.RadioButton, onClick = { selected = choice })
+                            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RadioButton(selected = selected == choice, onClick = null, enabled = !busy)
+                            Text(if (choice.audioOnly) if (thai) "เฉพาะเสียง" else "Audio only" else "${choice.height}p")
+                        }
                     }
                 }
                 if (wifi) Text(if (thai) "ดาวน์โหลดผ่าน Wi-Fi ตามการตั้งค่า" else "Wi-Fi only, as configured in Settings.", style = MaterialTheme.typography.bodySmall)
@@ -148,13 +180,14 @@ internal fun OfflineChoiceDialog(videos: List<VideoSummary>, store: OfflineStore
         dismissButton = { TextButton(onClick = close, enabled = !busy) { Text(if (thai) "ยกเลิก" else "Cancel") } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (OfflineEntry) -> Unit, activeId: String?, playAll: (List<OfflineEntry>) -> Unit) {
     val thai = LocalConfiguration.current.locales[0].language == "th"
     val rows by store.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var remove by remember { mutableStateOf<OfflineEntry?>(null) }
-    var byTitle by remember { mutableStateOf(false) }
+    var byTitle by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     LifecycleStartEffect(store) {
         val refresh = scope.launch {
@@ -206,7 +239,9 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                         Text(row.video.title, Modifier.clickable(enabled = ready) { play(row) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(row.video.channelName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val status = when (row.status) {
-                            OfflineStatus.QUEUED -> if (thai) "รอเครือข่าย/คิว" else "Queued / waiting for network"
+                            OfflineStatus.QUEUED -> if (row.error == "wifi") {
+                                if (thai) "รอ Wi-Fi ตามการตั้งค่า" else "Waiting for Wi-Fi"
+                            } else if (thai) "รอเครือข่าย/คิว" else "Queued / waiting for network"
                             OfflineStatus.DOWNLOADING -> if (row.finalizing) { if (thai) "กำลังตรวจสอบและจัดเก็บไฟล์" else "Verifying and archiving" } else if (thai) "กำลังดาวน์โหลด" else "Downloading"
                             OfflineStatus.PAUSED -> if (thai) "หยุดชั่วคราว" else "Paused"
                             OfflineStatus.COMPLETE -> if (ready) if (row.shared != null) if (thai) "พร้อมเล่นออฟไลน์ · กู้คืนได้" else "Offline · recoverable" else if (thai) "เฉพาะในแอป · ย้ายไฟล์ในการตั้งค่า" else "App only · migrate in settings" else if (thai) "ไม่พบไฟล์หรือสิทธิ์" else "Files or permission missing"
@@ -232,13 +267,13 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                                 }.orEmpty()
                                 Text(rate + eta, style = MaterialTheme.typography.labelMedium)
                             }
-                            if (row.total > 0) LinearProgressIndicator(progress = { (row.bytes.toDouble() / row.total).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+                            if (!row.finalizing && row.total > 0) LinearProgressIndicator(progress = { (row.bytes.toDouble() / row.total).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
                             else LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
-                        Row {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             when (row.status) {
                                 OfflineStatus.QUEUED, OfflineStatus.DOWNLOADING -> TextButton(onClick = { action { store.pause(row.video.id) } }) { Text(if (thai) "พัก" else "Pause") }
-                                OfflineStatus.PAUSED, OfflineStatus.FAILED -> TextButton(enabled = row.shared == null, onClick = { action { store.resume(row.video.id) } }) { Text(if (thai) "ดาวน์โหลดต่อ" else "Resume") }
+                                OfflineStatus.PAUSED, OfflineStatus.FAILED -> TextButton(enabled = row.shared == null, onClick = { action { store.resume(row.video.id) } }) { Text(if (row.status == OfflineStatus.FAILED) { if (thai) "ลองใหม่" else "Retry" } else { if (thai) "ดาวน์โหลดต่อ" else "Resume" }) }
                                 OfflineStatus.COMPLETE -> TextButton(onClick = { play(row) }, enabled = ready) { Text(if (thai) "เล่น" else "Play") }
                                 else -> Unit
                             }
