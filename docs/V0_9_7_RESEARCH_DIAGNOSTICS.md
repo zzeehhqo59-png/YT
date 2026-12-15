@@ -1,0 +1,13 @@
+# YT 0.9.7 / 29 — Research report and reliability
+## Scope
+One-tap copy all or individual reports in existing Settings > Diagnostics, preview, error/metrics filters, explicit clear confirmation, save status, Thai/English labels. No automatic upload. Typed records only: originating app version, Android API, timestamp, trace, operation, outcome, reason, elapsed milliseconds, counts and completed track bytes. No raw exception text, video title, URL, query, account data or device identifier. Up to 200 records, 7-day retention when loaded or updated; app-private bounded 128 KiB snapshot, atomic replacement and one coalescing IO writer. Process death before save may lose newest events or interrupt a pending clear. Clear affects diagnostics only, not history or downloads. Retention is not a timer running while app is stopped.
+## New evidence
+Download resolution, transfer, archive and typed failure/retry reasons; feed source elapsed/count; Shorts search/channel and final batch; playback plan resolution and ready latency (not first-frame latency). Record counts are returned/published counts, not relevance or score explanations. A successful phase does not imply whole app success. Existing trace IDs remain unchanged. No persistent crash handler or full per-video scoring logs.
+## Research workflow
+Paste report in chat and add symptom / expected behavior if possible. Match event build to exact GitHub SHA, inspect relevant source, apply evidence tiers E0–E4 in docs/project-knowledge RESEARCH_PROTOCOL_V2_TH.md, distinguish errors, retries, empty results and successful phases. Report is E1/E2 context until reproduced; no automatic causal conclusion. Compare same-device cold/warm timings before claiming improvement.
+## Additional change
+Memoize library UI derived saved-video lists and progress lookup across unrelated recompositions. No history truncation or schema migration. Preserve 0.9.6 ranking, signing identity, app ID and archive format.
+## Verification
+Unit tests cover report codec, bounded persistence, early clear and retention. CI still requires exact push and PR success, Room migration/backup instrumentation and verified signing-only reuse. Manual device acceptance: copy all/single and paste, preview/filter, clear and restart, persist across app stop/reopen, trigger known download/play/feed error, no URL/title/query in exported text, check prior history/downloads and update in place.
+## Deferred
+Full history paging/index migration, R8, separate supply-chain hardening, first-frame and decoder metrics, detailed per-candidate recommendation explanations, crash/ANR collection and physical-device benchmarks. No claims of speed or correctness beyond tested scope.

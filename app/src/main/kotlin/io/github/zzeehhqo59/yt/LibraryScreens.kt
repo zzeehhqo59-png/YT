@@ -70,12 +70,12 @@ fun LibraryScreen(section: LibrarySection, snapshot: LibrarySnapshot, library: L
         }
         LibraryStatus(snapshot, library)
         val kind = if (section == LibrarySection.LIKES) SavedKind.LIKE else SavedKind.WATCH_LATER
-        val saved = snapshot.saved.filter { it.kind == kind.name }
+        val saved = remember(snapshot.saved, kind) { snapshot.saved.filter { it.kind == kind.name } }
         if (section != LibrarySection.HISTORY) {
-            val videos = saved.map { it.video.summary() }
+            val videos = remember(saved) { saved.map { it.video.summary() } }
             val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
             val remove = stringResource(R.string.local_remove)
-            val watched = snapshot.history.associateBy { it.video.id }
+            val watched = remember(snapshot.history) { snapshot.history.associateBy { it.video.id } }
             PlaylistDetail(sectionTitle(section),
                 (if (thai) "เพลย์ลิสต์ · ส่วนตัว · " else "Playlist · Private · ") + stringResource(R.string.playlist_count, videos.size),
                 videos.firstOrNull()?.thumbnailUrl, videos, open, channel,

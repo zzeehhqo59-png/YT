@@ -68,6 +68,7 @@ internal class FeedController(
         mutable.value = if (freshOnly && !more) FeedState(loading = true, feedKey = k)
             else old.copy(loading = !more, loadingMore = more, error = null)
         job = scope.launch {
+            val startedAt = System.nanoTime()
             try {
                 if (restoreDisk && disk != null) {
                     val saved = try { diskLock.withLock { withContext(Dispatchers.IO) { disk.read(diskReadKey(k)) } } }
@@ -93,6 +94,7 @@ internal class FeedController(
                     items = page.items.distinctBy { it.id }.take(300),
                     next = page.continuation?.takeIf { page.items.size < 300 }, loaded = true, feedKey = k)
                 mutable.value = next
+                diagnostics.observe(operation, (System.nanoTime() - startedAt) / 1_000_000L, page.items.size)
                 failedMore = false
                 if (!freshOnly) {
                     cache[k] = Cache(next, if (more) cache[k]?.timestamp ?: System.nanoTime() else System.nanoTime())
@@ -115,7 +117,13 @@ internal class FeedController(
                     FailureKind.EXPIRED_PAGE -> ErrorCode.EXPIRED_PAGE
                     FailureKind.PROVIDER -> ErrorCode.EXTRACTION
                 }
-                val event = diagnostics.report(code, operation)
+                val reason = when (kind) {
+                    FailureKind.NETWORK -> io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticReason.NETWORK
+                    FailureKind.RATE_LIMITED -> io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticReason.RATE_LIMITED
+                    FailureKind.EXPIRED_PAGE -> io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticReason.EXPIRED_PAGE
+                    FailureKind.PROVIDER -> io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticReason.PROVIDER
+                }
+                val event = diagnostics.report(code, operation, reason, (System.nanoTime() - startedAt) / 1_000_000L)
                 failedMore = more
                 mutable.value = mutable.value.copy(loading = false, loadingMore = false,
                     error = FeedError(kind, code.id, event.traceId))

@@ -28,11 +28,23 @@ class RecommendationEngine(private val extractor: VideoExtractor,
             return VideoPage(emptyList(), null)
         }
         val personalSettings = settings.copy(exploration = 0)
-        suspend fun fetch(source: PersonalSource, token: String? = null): VideoPage = when (source.source) {
-            CandidateSource.RELATED -> extractor.related(source.key, token)
-            CandidateSource.SUBSCRIPTION -> extractor.channelUploads(source.key, token)
-            CandidateSource.TOPIC -> extractor.search(source.key, token)
-            else -> error("Non-personalized source in Home")
+        suspend fun fetch(source: PersonalSource, token: String? = null): VideoPage {
+            val operation = when (source.source) {
+                CandidateSource.RELATED -> Operation.HOME_RELATED
+                CandidateSource.SUBSCRIPTION -> Operation.HOME_SUBSCRIPTION
+                CandidateSource.TOPIC -> Operation.HOME_TOPIC
+                else -> error("Non-personalized source in Home")
+            }
+            val startedAt = System.nanoTime()
+            val page = when (source.source) {
+                CandidateSource.RELATED -> extractor.related(source.key, token)
+                CandidateSource.SUBSCRIPTION -> extractor.channelUploads(source.key, token)
+                CandidateSource.TOPIC -> extractor.search(source.key, token)
+                else -> error("Non-personalized source in Home")
+            }
+            coroutineContext.ensureActive()
+            diagnostics.observe(operation, (System.nanoTime() - startedAt) / 1_000_000L, page.items.size)
+            return page
         }
         if (continuation != null) {
             if (continuation != personalNext || personalCursors.isEmpty()) return VideoPage(emptyList(), null)

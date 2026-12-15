@@ -81,6 +81,7 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
         if (mutable.value.items.size >= MAX_ITEMS) { mutable.update { it.copy(exhausted = true) }; return }
         mutable.update { it.copy(loading = true, error = null, limited = false) }
         job = viewModelScope.launch {
+            val startedAt = android.os.SystemClock.elapsedRealtime()
             val originalCount = mutable.value.items.size
             val candidates = LinkedHashMap(deferred)
             deferred.clear()
@@ -143,7 +144,9 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 suspend fun searchPage(term: String) {
                     if (term in finishedQueries) return
                     val previous = cursors[term]
+                    val requestedAt = android.os.SystemClock.elapsedRealtime()
                     val page = extractor.search(term, previous)
+                    diagnostics.observe(Operation.SHORTS_SEARCH, android.os.SystemClock.elapsedRealtime() - requestedAt, page.items.size)
                     currentCoroutineContext().ensureActive()
                     val next = page.continuation
                     if (next == null || next == previous) { finishedQueries.add(term); cursors.remove(term) }
@@ -179,7 +182,9 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                     val previousFailure = failure
                     proceed = request {
                         val key = "channel:" + id
+                        val requestedAt = android.os.SystemClock.elapsedRealtime()
                         val page = source.channelShorts(id, cursors[key])
+                        diagnostics.observe(Operation.SHORTS_CHANNEL, android.os.SystemClock.elapsedRealtime() - requestedAt, page.items.size)
                         currentCoroutineContext().ensureActive()
                         collect(page.items)
                         if (page.continuation == null) { seenChannels.add(id); discovered.remove(id); cursors.remove(key) }
@@ -215,6 +220,8 @@ class ShortsFeedViewModel(private val extractor: VideoExtractor, private val sou
                 while (finishedQueries.size > 64) finishedQueries.remove(finishedQueries.first())
                 val error = if ((failure != null && (merged.size == existing.size || limited)) || merged.size == originalCount)
                     diagnostics.report(code, Operation.SHORTS_FEED).code.id else null
+                diagnostics.observe(Operation.SHORTS_FEED, android.os.SystemClock.elapsedRealtime() - startedAt,
+                    (merged.size - originalCount).coerceAtLeast(0))
                 mutable.value = ShortsFeedState(merged, error = error, limited = limited,
                     exhausted = merged.size >= MAX_ITEMS)
             } catch (cancel: CancellationException) { throw cancel }

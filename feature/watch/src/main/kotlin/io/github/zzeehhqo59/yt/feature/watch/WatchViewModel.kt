@@ -162,6 +162,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var audioTracks = emptyList<PlaybackAudioTrack>()
     private var captions = emptyList<PlaybackCaption>()
     private var load: Job? = null
+    private var prepareStartedAt = 0L
     private var foreground = false
     private var pendingPlay = true
     private var resumePosition = 0L
@@ -209,8 +210,12 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             mutable.update { it.copy(actualHeight = videoSize.height.takeIf { height -> height > 0 }) }
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY && mutable.value.phase == WatchPhase.PREPARING)
+            if (playbackState == Player.STATE_READY && mutable.value.phase == WatchPhase.PREPARING) {
+                if (prepareStartedAt > 0) diagnostics.timing(Operation.PLAY_READY,
+                    android.os.SystemClock.elapsedRealtime() - prepareStartedAt)
+                prepareStartedAt = 0L
                 mutable.update { it.copy(phase = WatchPhase.READY) }
+            }
             mutable.update { it.copy(playRequested = player.playWhenReady && playbackState != Player.STATE_ENDED) }
             if (playbackState == Player.STATE_ENDED) {
                 history.save(mutable.value.video)
@@ -703,9 +708,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     preferredCaptionLanguage = defaults.language.takeIf { defaults.enabled }
                 }
                 val startPosition = if (restore && mutableAdvanced.value.resumePlayback) withTimeoutOrNull(1_500) { library.resumePosition(id) } ?: 0L else position
+                val startedAt = android.os.SystemClock.elapsedRealtime()
                 val plan = offlinePlan ?: (if (!refresh) prefetch.take(id) else null) ?: extractor.playback(id)
                 coroutineContext.ensureActive()
                 if (videoId != id) return@launch
+                diagnostics.observe(operation, android.os.SystemClock.elapsedRealtime() - startedAt, plan.options.size)
                 options = plan.options
                 directAudio = plan.audioTracks
                 val audioAvailable = !shortMode && PlaybackPolicy.audioAvailable(options, directAudio)
@@ -755,6 +762,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     private fun prepare(option: PlaybackOption, position: Long, play: Boolean) {
+        prepareStartedAt = android.os.SystemClock.elapsedRealtime()
         pendingPlay = play
         resumePosition = position
         mutable.update { it.copy(phase = WatchPhase.PREPARING, selectedId = option.id, actualHeight = null, error = null, playing = false) }
