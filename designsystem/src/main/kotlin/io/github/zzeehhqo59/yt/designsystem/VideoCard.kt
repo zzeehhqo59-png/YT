@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.designsystem
 
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -56,7 +57,8 @@ fun VideoCard(video: VideoSummary, onChannel: (String) -> Unit, compact: Boolean
                     size = if (compact) 28.dp else 36.dp, onClick = video.channelUrl?.let { url -> { onChannel(url) } })
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(video.title, Modifier.clickable(onClick = open),
-                        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (video.membersOnly) Text(stringResource(R.string.video_members_only),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()

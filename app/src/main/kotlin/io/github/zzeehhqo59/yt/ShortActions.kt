@@ -1,5 +1,10 @@
 package io.github.zzeehhqo59.yt
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,8 +50,12 @@ internal fun ShortActions(video: VideoSummary, local: LibrarySnapshot, library: 
 
 @Composable
 private fun ShortAction(icon: Int, label: String, selected: Boolean, enabled: Boolean, action: () -> Unit) {
-    IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(28.dp),
+    val scale by animateFloatAsState(if (selected) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = .65f), label = "short action selection")
+    IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(48.dp)
+        .background(Color.Black.copy(alpha = .30f), CircleShape)) {
+        Icon(painterResource(icon), contentDescription = label,
+            modifier = Modifier.size(25.dp).graphicsLayer { scaleX = scale; scaleY = scale },
             tint = if (selected) Color(0xFFFF4060) else Color.White.copy(alpha = if (enabled) 1f else .45f))
     }
 }

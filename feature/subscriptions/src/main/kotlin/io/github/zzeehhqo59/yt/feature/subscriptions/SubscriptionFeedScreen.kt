@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.subscriptions
 
+import io.github.zzeehhqo59.yt.designsystem.VideoFeedSkeleton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.gestures.snapping.SnapPosition
@@ -164,7 +165,7 @@ fun SubscriptionFeedScreen(snapshot: LibrarySnapshot, library: LocalLibrary, vm:
                     }
                 }
                 if (feed.items.isEmpty()) item {
-                    if (feed.loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    if (feed.loading) VideoFeedSkeleton()
                     else Text(stringResource(if (ids.isEmpty()) R.string.sub_empty else R.string.sub_no_videos), Modifier.padding(16.dp))
                 }
                 if (shelf.isNotEmpty()) item(key = "most-relevant-shelf") {

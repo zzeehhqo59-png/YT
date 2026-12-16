@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -106,12 +107,14 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
                 Color.Black.copy(alpha = .65f), Color.Transparent, Color.Black.copy(alpha = .75f)))))
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (!fullscreen) PlayerIcon(R.drawable.watch_down, R.string.watch_minimize, minimize)
+                if (!fullscreen) PlayerIcon(R.drawable.watch_down, R.string.watch_minimize, minimize,
+                    Modifier.background(Color.Black.copy(alpha = .30f), CircleShape))
                 Spacer(Modifier.weight(1f))
                 if (pip != null && !state.audioOnly && state.phase == WatchPhase.READY && state.playRequested) {
                     PlayerIcon(R.drawable.watch_pip, R.string.watch_pip, pip)
                 }
-                PlayerIcon(R.drawable.watch_gear, R.string.watch_settings, settings)
+                PlayerIcon(R.drawable.watch_gear, R.string.watch_settings, settings,
+                    Modifier.background(Color.Black.copy(alpha = .30f), CircleShape))
             }
             if (state.error == null && state.phase != WatchPhase.RESOLVING) {
                 val playing = state.playRequested && !ended
@@ -120,7 +123,8 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
                         interaction++
                         if (ended) { player.seekToDefaultPosition(); player.play() }
                         else if (player.playWhenReady) player.pause() else player.play()
-                    }, Modifier.align(Alignment.Center).size(56.dp), 34)
+                    }, Modifier.align(Alignment.Center).size(60.dp)
+                        .background(Color.Black.copy(alpha = .56f), CircleShape), 34)
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

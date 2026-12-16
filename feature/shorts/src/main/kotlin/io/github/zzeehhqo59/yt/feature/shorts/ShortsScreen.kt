@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.shorts
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -137,7 +138,7 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                 modifier = Modifier.fillMaxSize())
             Box(Modifier.matchParentSize().clickable(onClickLabel = toggleLabel, onClick = toggle))
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(128.dp)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(152.dp)
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .82f)))))
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(88.dp)
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .72f), Color.Transparent))))
@@ -155,9 +156,10 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                 modifier = if (active && playback.description != null) Modifier.clickable(onClick = onDescription) else Modifier)
         }
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             actions(video)
-            if (active) IconButton(onClick = onComments) {
+            if (active) IconButton(onClick = onComments,
+                modifier = Modifier.size(48.dp).background(Color.Black.copy(alpha = .30f), CircleShape)) {
                 Icon(painterResource(WatchR.drawable.watch_comments), contentDescription = stringResource(WatchR.string.comments_title), tint = Color.White)
             }
         }

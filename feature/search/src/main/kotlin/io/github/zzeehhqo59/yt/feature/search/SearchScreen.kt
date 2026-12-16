@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.search
 
+import io.github.zzeehhqo59.yt.designsystem.VideoFeedSkeleton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -81,7 +82,7 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
             }
         }
         if (!editing && state.loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Column(Modifier.fillMaxSize().padding(top = 12.dp)) { VideoFeedSkeleton() }
         } else {
             LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)) {

@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.home
 
+import io.github.zzeehhqo59.yt.designsystem.VideoFeedSkeleton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -49,7 +50,7 @@ internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit
                 }
             }
             if (state.loading && state.items.isEmpty()) item {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                VideoFeedSkeleton(shortGrid = shortGrid)
             }
             if (shortGrid) {
                 items(state.items.chunked(3), key = { "short-row:" + it.first().id }) { group ->
