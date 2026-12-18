@@ -1,5 +1,7 @@
 package io.github.zzeehhqo59.yt
 
+import io.github.zzeehhqo59.yt.designsystem.SwipeRemovalRow
+import io.github.zzeehhqo59.yt.designsystem.UndoableRemovalHost
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,13 +83,18 @@ fun LibraryScreen(section: LibrarySection, snapshot: LibrarySnapshot, library: L
                 videos.firstOrNull()?.thumbnailUrl, videos, open, channel,
                 playAll = { playAll(videos) }, downloadAll = { downloadAll(videos) },
                 progress = { id -> watched[id]?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs } },
-                rowActions = { video -> listOf(VideoCardAction(remove) { library.removeSaved(video.id, kind) }) })
+                rowActions = { video -> listOf(VideoCardAction(remove) { library.removeSaved(video.id, kind) }) },
+                swipeRemove = { video -> library.removeSaved(video.id, kind) })
             return@Column
         }
+        UndoableRemovalHost { pendingId, requestRemoval ->
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (section == LibrarySection.HISTORY) {
                 if (snapshot.loaded && snapshot.history.isEmpty()) item { Text(stringResource(R.string.local_empty), Modifier.padding(20.dp)) }
-                items(snapshot.history, key = { it.video.id }) { row ->
+                items(snapshot.history.filterNot { it.video.id == pendingId }, key = { it.video.id }) { row ->
+                    SwipeRemovalRow(enabled = pendingId == null, request = {
+                        requestRemoval(row.video.id) { library.removeHistory(row.video.id) }
+                    }) {
                     Column {
                         VideoCard(row.video.summary(), channel) { open(row.video.summary()) }
                         if (row.durationMs > 0) {
@@ -97,8 +104,10 @@ fun LibraryScreen(section: LibrarySection, snapshot: LibrarySnapshot, library: L
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (row.completed) stringResource(R.string.local_completed) else stringResource(R.string.local_resume),
                                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { library.removeHistory(row.video.id) }) { Text(stringResource(R.string.local_remove)) }
+                            TextButton(onClick = { requestRemoval(row.video.id) { library.removeHistory(row.video.id) } },
+                                enabled = pendingId == null) { Text(stringResource(R.string.local_remove)) }
                         }
+                    }
                     }
                 }
             } else {
@@ -112,6 +121,7 @@ fun LibraryScreen(section: LibrarySection, snapshot: LibrarySnapshot, library: L
                     }
                 }
             }
+        }
         }
     }
 }

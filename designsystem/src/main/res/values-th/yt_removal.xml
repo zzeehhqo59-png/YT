@@ -1,0 +1,5 @@
+<resources>
+<string name="yt_removal_pending">กำลังนำรายการออก</string>
+<string name="yt_removal_undo">เลิกทำ</string>
+<string name="yt_swipe_remove">นำออก</string>
+</resources>

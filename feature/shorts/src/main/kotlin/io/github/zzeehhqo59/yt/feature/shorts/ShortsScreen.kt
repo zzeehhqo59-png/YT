@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.shorts
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -137,13 +138,13 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
                 modifier = Modifier.fillMaxSize())
             Box(Modifier.matchParentSize().clickable(onClickLabel = toggleLabel, onClick = toggle))
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(128.dp)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(176.dp)
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .82f)))))
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(88.dp)
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .72f), Color.Transparent))))
         Text(stringResource(R.string.shorts_title), color = Color.White, style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.align(Alignment.TopStart).padding(start = if (channelEntry) 56.dp else 16.dp, top = 16.dp))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 68.dp, bottom = 12.dp),
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 64.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChannelAvatar(video.channelAvatarUrl, video.channelName, size = 32.dp, onClick = video.channelUrl?.let { url -> { onChannel(url) } })
@@ -154,11 +155,15 @@ private fun ShortPage(video: VideoSummary, active: Boolean, playback: WatchState
             Text(video.title, color = Color.White, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = if (active && playback.description != null) Modifier.clickable(onClick = onDescription) else Modifier)
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             actions(video)
-            if (active) IconButton(onClick = onComments) {
-                Icon(painterResource(WatchR.drawable.watch_comments), contentDescription = stringResource(WatchR.string.comments_title), tint = Color.White)
+            if (active) IconButton(onClick = onComments, modifier = Modifier.size(48.dp)) {
+                Box(Modifier.size(42.dp).background(Color.Black.copy(alpha = .46f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(WatchR.drawable.watch_comments), contentDescription = stringResource(WatchR.string.comments_title), tint = Color.White,
+                        modifier = Modifier.size(25.dp))
+                }
             }
         }
         if (active && playback.phase == WatchPhase.RESOLVING)

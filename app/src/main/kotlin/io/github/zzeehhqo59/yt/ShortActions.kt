@@ -1,5 +1,14 @@
 package io.github.zzeehhqo59.yt
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,8 +54,14 @@ internal fun ShortActions(video: VideoSummary, local: LibrarySnapshot, library: 
 
 @Composable
 private fun ShortAction(icon: Int, label: String, selected: Boolean, enabled: Boolean, action: () -> Unit) {
-    IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(28.dp),
-            tint = if (selected) Color(0xFFFF4060) else Color.White.copy(alpha = if (enabled) 1f else .45f))
+    val isSelected = selected
+    val tint = animateColorAsState(if (selected) Color(0xFFFF6481) else Color.White, tween(160), label = "short action tint")
+    val scale = animateFloatAsState(if (selected) 1.12f else 1f, tween(160), label = "short action scale")
+    IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(48.dp).semantics { this.selected = isSelected }) {
+        Box(Modifier.size(42.dp).background(Color.Black.copy(alpha = .46f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), contentDescription = label,
+                modifier = Modifier.size(25.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+                tint = if (enabled) tint.value else Color.White.copy(alpha = .45f))
+        }
     }
 }

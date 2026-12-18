@@ -1,0 +1,6 @@
+<resources>
+    <string name="yt_watch_more">More video actions</string>
+    <string name="yt_watch_queue">Playback queue</string>
+    <string name="yt_watch_audio">Listen to audio only</string>
+    <string name="yt_watch_video">Return to video</string>
+</resources>

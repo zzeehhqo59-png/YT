@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -46,16 +47,17 @@ fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: ()
             delay(500)
         }
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
+    Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 1.dp) {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().pointerInput(Unit) {
                 var dy = 0f
                 detectVerticalDragGestures(onDragStart = { dy = 0f },
                     onVerticalDrag = { change, amount -> change.consume(); dy += amount },
                     onDragEnd = { if (dy <= -40.dp.toPx()) latestExpand() })
-            }.heightIn(min = 68.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+            }.heightIn(min = 60.dp).padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(108.dp).aspectRatio(16f / 9f).background(Color.Black)) {
+                Box(Modifier.width(88.dp).aspectRatio(16f / 9f).background(Color.Black)) {
                     AndroidView(factory = { context ->
                         PlayerView(context).apply {
                             useController = false
@@ -84,7 +86,8 @@ fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: ()
                     Icon(painterResource(R.drawable.mini_close), contentDescription = stringResource(R.string.watch_close))
                 }
             }
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp))
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp),
+                trackColor = MaterialTheme.colorScheme.surfaceVariant)
         }
     }
 }

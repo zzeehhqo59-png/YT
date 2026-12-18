@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
+import io.github.zzeehhqo59.yt.designsystem.LoadingCommentPlaceholders
 import android.text.Html
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,7 +54,8 @@ fun CommentsSheet(videoId: String, vm: CommentsViewModel, close: () -> Unit) {
                         CommentRow(comment, state.parent == null, vm::replies)
                     }
                     if (state.loading || state.videoId != videoId) item {
-                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        if (state.items.isEmpty() || state.videoId != videoId) LoadingCommentPlaceholders()
+                        else Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     } else if (state.error != null) item {
                         Text(stringResource(R.string.comments_failed), color = MaterialTheme.colorScheme.error)
                         Text(state.error.orEmpty(), style = MaterialTheme.typography.bodySmall)

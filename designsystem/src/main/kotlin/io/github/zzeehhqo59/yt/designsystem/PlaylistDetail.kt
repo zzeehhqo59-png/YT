@@ -33,12 +33,14 @@ fun PlaylistDetail(title: String, subtitle: String, cover: String?, videos: List
                    progress: (String) -> Float? = { null },
                    rowActions: (VideoSummary) -> List<VideoCardAction> = { emptyList() },
                    loading: Boolean = false, hasMore: Boolean = false, onMore: () -> Unit = {},
-                   error: String? = null, retry: () -> Unit = {}) {
+                   error: String? = null, retry: () -> Unit = {},
+                   swipeRemove: ((VideoSummary) -> Unit)? = null) {
     val thai = LocalConfiguration.current.locales[0].language == "th"
     var filter by rememberSaveable(title) { mutableIntStateOf(0) }
     val visible = when (filter) { 1 -> videos.filterNot { it.isShort }; 2 -> videos.filter { it.isShort }; else -> videos }
     val list = rememberLazyListState()
-    LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 20.dp),
+    UndoableRemovalHost(modifier) { pendingId, requestRemoval ->
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "playlist-detail-header") {
             Box(Modifier.fillMaxWidth()) {
@@ -74,8 +76,11 @@ fun PlaylistDetail(title: String, subtitle: String, cover: String?, videos: List
                 }
             }
         }
-        items(visible.distinctBy { it.id }, key = { it.id }) { video ->
-            CompactPlaylistRow(video, { open(video) }, channel, progress(video.id), rowActions(video))
+        items(visible.distinctBy { it.id }.filterNot { it.id == pendingId }, key = { it.id }) { video ->
+            if (swipeRemove == null) CompactPlaylistRow(video, { open(video) }, channel, progress(video.id), rowActions(video))
+            else SwipeRemovalRow(enabled = pendingId == null, request = {
+                requestRemoval(video.id) { swipeRemove(video) }
+            }) { CompactPlaylistRow(video, { open(video) }, channel, progress(video.id), rowActions(video)) }
         }
         if (visible.isEmpty() && !loading) item {
             Text(if (thai) "ไม่พบวิดีโอ" else "No videos", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,6 +97,7 @@ fun PlaylistDetail(title: String, subtitle: String, cover: String?, videos: List
                 Text(if (thai) "โหลดเพิ่มเติม" else "Load more")
             }
         }
+    }
     }
 }
 

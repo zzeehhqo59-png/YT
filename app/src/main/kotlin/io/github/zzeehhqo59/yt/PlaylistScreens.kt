@@ -86,7 +86,7 @@ internal fun PlaylistScreen(snapshot: LibrarySnapshot, library: LocalLibrary, cl
                     listOf(VideoCardAction(up, index > 0) { library.movePlaylistVideo(bundle.playlist.id, video.id, -1) },
                         VideoCardAction(down, index in 0 until videos.lastIndex) { library.movePlaylistVideo(bundle.playlist.id, video.id, 1) },
                         VideoCardAction(remove) { library.setPlaylistVideo(bundle.playlist.id, video, false) })
-                })
+                }, swipeRemove = { video -> library.setPlaylistVideo(bundle.playlist.id, video, false) })
         }
     }
 }
