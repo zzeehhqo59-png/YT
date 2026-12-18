@@ -1,5 +1,10 @@
 package io.github.zzeehhqo59.yt.feature.profile
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -151,8 +156,12 @@ private fun ThemeSetting(theme: ThemePreference, saving: Boolean, saveFailed: Bo
         .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.profile_theme), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(themeLabel(theme)), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AnimatedContent(targetState = theme, transitionSpec = {
+                fadeIn(tween(160)) togetherWith fadeOut(tween(100))
+            }, label = "theme preference") { option ->
+                Text(stringResource(themeLabel(option)), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Icon(Icons.Default.KeyboardArrowRight, contentDescription = null)
     }

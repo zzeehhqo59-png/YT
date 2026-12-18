@@ -1,5 +1,10 @@
 package io.github.zzeehhqo59.yt.feature.search
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.zzeehhqo59.yt.designsystem.LoadingVideoPlaceholders
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -49,6 +54,8 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val requester = remember { FocusRequester() }
+    val searchEntrance = remember { Animatable(.92f) }
+    LaunchedEffect(Unit) { searchEntrance.animateTo(1f, tween(180)) }
     val list = rememberLazyListState()
     val editing = state.input.trim() != state.submitted || state.submitted.isEmpty()
     var lastSubmitted by rememberSaveable { mutableStateOf(state.submitted) }
@@ -68,7 +75,10 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = state.input, onValueChange = edit, modifier = Modifier.weight(1f).focusRequester(requester),
+                value = state.input, onValueChange = edit, modifier = Modifier.weight(1f).focusRequester(requester).graphicsLayer {
+                    scaleX = searchEntrance.value
+                    transformOrigin = TransformOrigin(1f, .5f)
+                },
                 shape = MaterialTheme.shapes.extraLarge,
                 trailingIcon = if (state.input.isNotEmpty()) { { IconButton(onClick = { edit(""); requester.requestFocus(); keyboard?.show() },
                     modifier = Modifier.semantics { contentDescription = clearLabel }) { Text("×", style = MaterialTheme.typography.titleLarge) } } } else null,
@@ -81,7 +91,7 @@ fun SearchScreen(state: SearchUiState, edit: (String) -> Unit, submit: () -> Uni
             }
         }
         if (!editing && state.loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            LoadingVideoPlaceholders()
         } else {
             LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)) {

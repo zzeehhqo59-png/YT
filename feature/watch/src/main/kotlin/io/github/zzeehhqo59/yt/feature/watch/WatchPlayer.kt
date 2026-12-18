@@ -1,5 +1,8 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -115,12 +118,21 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
             }
             if (state.error == null && state.phase != WatchPhase.RESOLVING) {
                 val playing = state.playRequested && !ended
-                PlayerIcon(if (playing) R.drawable.mini_pause else R.drawable.mini_play,
-                    if (playing) R.string.watch_pause else R.string.watch_play, {
-                        interaction++
-                        if (ended) { player.seekToDefaultPosition(); player.play() }
-                        else if (player.playWhenReady) player.pause() else player.play()
-                    }, Modifier.align(Alignment.Center).size(56.dp), 34)
+                Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (seekable && state.phase == WatchPhase.READY) SeekControl(false, seekSeconds) {
+                        seek(GestureMath.skip(player.currentPosition, player.duration, seekSeconds, false))
+                    }
+                    PlayerIcon(if (playing) R.drawable.mini_pause else R.drawable.mini_play,
+                        if (playing) R.string.watch_pause else R.string.watch_play, {
+                            interaction++
+                            if (ended) { player.seekToDefaultPosition(); player.play() }
+                            else if (player.playWhenReady) player.pause() else player.play()
+                        }, Modifier.size(56.dp), 30)
+                    if (seekable && state.phase == WatchPhase.READY) SeekControl(true, seekSeconds) {
+                        seek(GestureMath.skip(player.currentPosition, player.duration, seekSeconds, true))
+                    }
+                }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -175,8 +187,24 @@ internal fun WatchPlayer(state: WatchState, player: Player, fullscreen: Boolean,
 @Composable
 private fun PlayerIcon(icon: Int, label: Int, action: () -> Unit, modifier: Modifier = Modifier, size: Int = 24) {
     IconButton(onClick = action, modifier = modifier) {
-        Icon(painterResource(icon), contentDescription = stringResource(label), tint = Color.White,
-            modifier = Modifier.size(size.dp))
+        Box(Modifier.size(if (size > 24) 52.dp else 38.dp).background(Color.Black.copy(alpha = .56f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), contentDescription = stringResource(label), tint = Color.White,
+                modifier = Modifier.size(size.dp))
+        }
+    }
+}
+
+@Composable
+private fun SeekControl(forward: Boolean, seconds: Int, action: () -> Unit) {
+    val label = stringResource(if (forward) R.string.watch_skip_forward else R.string.watch_skip_backward, seconds)
+    IconButton(onClick = action, modifier = Modifier.size(48.dp)) {
+        Box(Modifier.size(42.dp).background(Color.Black.copy(alpha = .56f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Text(if (forward) "+$seconds" else "−$seconds", color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = label })
+        }
     }
 }
 

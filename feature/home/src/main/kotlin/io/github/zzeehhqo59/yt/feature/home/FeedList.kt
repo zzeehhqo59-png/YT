@@ -1,5 +1,6 @@
 package io.github.zzeehhqo59.yt.feature.home
 
+import io.github.zzeehhqo59.yt.designsystem.LoadingVideoPlaceholders
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -48,8 +49,8 @@ internal fun FeedList(state: FeedState, list: LazyListState, refresh: () -> Unit
                     if (!state.loading) TextButton(onClick = retry) { Text(stringResource(R.string.feed_retry)) }
                 }
             }
-            if (state.loading && state.items.isEmpty()) item {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            if (state.loading && state.items.isEmpty() && state.error == null) item(key = "initial-placeholder") {
+                LoadingVideoPlaceholders(shortsGrid = shortGrid)
             }
             if (shortGrid) {
                 items(state.items.chunked(3), key = { "short-row:" + it.first().id }) { group ->

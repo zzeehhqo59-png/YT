@@ -1,0 +1,5 @@
+<resources>
+<string name="yt_removal_pending">Removing item</string>
+<string name="yt_removal_undo">Undo</string>
+<string name="yt_swipe_remove">Remove</string>
+</resources>

@@ -261,8 +261,17 @@ internal fun OfflineScreen(store: OfflineStore, close: () -> Unit, play: (Offlin
                                 }.orEmpty()
                                 Text(rate + eta, style = MaterialTheme.typography.labelMedium)
                             }
-                            if (!row.finalizing && row.total > 0) LinearProgressIndicator(progress = { (row.bytes.toDouble() / row.total).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
-                            else LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (!row.finalizing && row.total > 0) {
+                                val fraction = (row.bytes.toDouble() / row.total).coerceIn(0.0, 1.0)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    LinearProgressIndicator(progress = { fraction.toFloat() },
+                                        modifier = Modifier.weight(1f).height(4.dp))
+                                    Text(NumberFormat.getPercentInstance().format(fraction),
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                            } else LinearProgressIndicator(Modifier.fillMaxWidth())
+
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             when (row.status) {

@@ -78,8 +78,8 @@ private fun WatchMetadata(video: VideoSummary, channel: (String) -> Unit, hasDes
     val details = listOfNotNull(video.viewCount?.let {
         stringResource(R.string.watch_views, java.text.NumberFormat.getIntegerInstance().format(it))
     }, video.publishedLabel?.takeIf { it.isNotBlank() }).joinToString(" · ")
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(video.title, Modifier.clickable { if (hasDescription) onDescription() else expanded = !expanded }, style = MaterialTheme.typography.titleLarge,
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(video.title, Modifier.clickable { if (hasDescription) onDescription() else expanded = !expanded }, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
             maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
         if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (hasDescription) TextButton(onClick = onDescription, contentPadding = PaddingValues(0.dp)) {

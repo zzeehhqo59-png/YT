@@ -1,13 +1,19 @@
 package io.github.zzeehhqo59.yt
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.zzeehhqo59.yt.core.database.LibrarySnapshot
@@ -16,33 +22,77 @@ import io.github.zzeehhqo59.yt.core.database.SavedKind
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
 
 @Composable
-internal fun WatchActions(video: VideoSummary, local: LibrarySnapshot, library: LocalLibrary, download: () -> Unit = {}, queue: () -> Unit = {}, audioOnly: Boolean = false,
-                          audioAvailable: Boolean = false, toggleAudio: () -> Unit = {}) {
+internal fun WatchActions(
+    video: VideoSummary, local: LibrarySnapshot, library: LocalLibrary,
+    download: () -> Unit = {}, queue: () -> Unit = {}, audioOnly: Boolean = false,
+    audioAvailable: Boolean = false, toggleAudio: () -> Unit = {}
+) {
     var pickerOpen by rememberSaveable(video.id) { mutableStateOf(false) }
+    var menuOpen by remember(video.id) { mutableStateOf(false) }
     LibraryStatus(local, library)
-    val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
     val liked = local.contains(video.id, SavedKind.LIKE)
     val disliked = local.contains(video.id, SavedKind.DISLIKE)
     val later = local.contains(video.id, SavedKind.WATCH_LATER)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = liked, enabled = local.loaded,
-            onClick = { library.setSaved(video, SavedKind.LIKE, !liked) },
-            label = { Text(stringResource(if (liked) R.string.local_liked else R.string.local_like)) },
-            leadingIcon = { Icon(painterResource(R.drawable.you_like), contentDescription = null, modifier = Modifier.size(18.dp)) })
-        FilterChip(selected = disliked, enabled = local.loaded,
-            onClick = { library.setSaved(video, SavedKind.DISLIKE, !disliked) },
-            label = { Text(stringResource(R.string.local_dislike)) },
-            leadingIcon = { Icon(painterResource(R.drawable.you_dislike), contentDescription = null, modifier = Modifier.size(18.dp)) })
-        FilterChip(selected = later, enabled = local.loaded,
-            onClick = { library.setSaved(video, SavedKind.WATCH_LATER, !later) },
-            label = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) },
-            leadingIcon = { Icon(painterResource(R.drawable.you_later), contentDescription = null, modifier = Modifier.size(18.dp)) })
-        AssistChip(onClick = queue, label = { Text(if (thai) "คิวการเล่น" else "Queue") })
-        if (audioAvailable) FilterChip(selected = audioOnly, onClick = toggleAudio,
-            label = { Text(if (thai) "เฉพาะเสียง" else "Audio only") })
-        AssistChip(onClick = download, enabled = !video.membersOnly, label = { Text(stringResource(R.string.offline_download)) })
-        AssistChip(onClick = { pickerOpen = true }, enabled = local.loaded,
-            label = { Text(stringResource(R.string.watch_action_save)) })
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp)),
+            verticalAlignment = Alignment.CenterVertically) {
+            RatingAction(liked, local.loaded, R.drawable.you_like, R.string.local_like) {
+                library.setSaved(video, SavedKind.LIKE, !liked)
+            }
+            VerticalDivider(Modifier.height(20.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            RatingAction(disliked, local.loaded, R.drawable.you_dislike, R.string.local_dislike) {
+                library.setSaved(video, SavedKind.DISLIKE, !disliked)
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.playlist_more), stringResource(R.string.yt_watch_more),
+                        modifier = Modifier.size(22.dp))
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.offline_download)) },
+                    enabled = !video.membersOnly, onClick = { menuOpen = false; download() },
+                    leadingIcon = { Icon(painterResource(R.drawable.yt_action_download), null) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.playlist_add)) },
+                    enabled = local.loaded, onClick = { menuOpen = false; pickerOpen = true },
+                    leadingIcon = { Icon(painterResource(R.drawable.playlist_plus), null) })
+                DropdownMenuItem(text = { Text(stringResource(if (later) R.string.local_saved_later else R.string.local_later)) },
+                    enabled = local.loaded,
+                    leadingIcon = { Icon(painterResource(R.drawable.you_later), null) },
+                    trailingIcon = { if (later) Text("✓") },
+                    onClick = { menuOpen = false; library.setSaved(video, SavedKind.WATCH_LATER, !later) })
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text(stringResource(R.string.yt_watch_queue)) },
+                    leadingIcon = { Icon(painterResource(R.drawable.yt_action_queue), null) },
+                    onClick = { menuOpen = false; queue() })
+                if (audioAvailable) DropdownMenuItem(
+                    text = { Text(stringResource(if (audioOnly) R.string.yt_watch_video else R.string.yt_watch_audio)) },
+                    leadingIcon = { Icon(painterResource(R.drawable.yt_action_audio), null) },
+                    onClick = { menuOpen = false; toggleAudio() })
+            }
+        }
     }
     if (pickerOpen) PlaylistPicker(video, local, library) { pickerOpen = false }
+}
+
+@Composable
+private fun RatingAction(selected: Boolean, enabled: Boolean, icon: Int, label: Int, toggle: () -> Unit) {
+    val tint = animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        tween(160), label = "rating color")
+    val scale = animateFloatAsState(if (selected) 1.12f else 1f, tween(160), label = "rating scale")
+    IconToggleButton(checked = selected, onCheckedChange = { toggle() }, enabled = enabled,
+        modifier = Modifier.size(48.dp)) {
+        Icon(painterResource(icon), stringResource(label),
+            tint = if (enabled) tint.value else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f),
+            modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value })
+    }
 }
