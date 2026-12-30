@@ -17,7 +17,9 @@ class PlaybackController(context: Context) {
     private val appContext = context.applicationContext
     private val sources = MediaSourceFactory(context)
     suspend fun warmShort(option: PlaybackOption) = ShortStartupCache.warm(appContext, option)
-    private val exo = ExoPlayer.Builder(context.applicationContext).build().apply {
+    private val exo = ExoPlayer.Builder(appContext,
+        androidx.media3.exoplayer.DefaultRenderersFactory(appContext).setEnableDecoderFallback(true)
+    ).build().apply {
         setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         setHandleAudioBecomingNoisy(true)
@@ -51,13 +53,20 @@ class PlaybackController(context: Context) {
     }
 
     fun setVideoEnabled(enabled: Boolean) {
+        if ((C.TRACK_TYPE_VIDEO in exo.trackSelectionParameters.disabledTrackTypes) == !enabled) return
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled).build()
     }
-    fun updateAdaptiveCap(height: Int?) {
+    fun updateAdaptiveCap(height: Int?, fixed: Boolean = false) {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE)
-            .setForceHighestSupportedBitrate(false).build()
+            .setForceHighestSupportedBitrate(fixed && height != null).build()
+    }
+    fun addAnalyticsListener(listener: androidx.media3.exoplayer.analytics.AnalyticsListener) {
+        exo.addAnalyticsListener(listener)
+    }
+    fun removeAnalyticsListener(listener: androidx.media3.exoplayer.analytics.AnalyticsListener) {
+        exo.removeAnalyticsListener(listener)
     }
     fun pause() { exo.pause() }
     fun stop() { exo.stop(); exo.clearMediaItems() }

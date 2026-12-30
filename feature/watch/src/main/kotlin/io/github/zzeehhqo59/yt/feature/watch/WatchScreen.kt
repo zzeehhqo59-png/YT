@@ -1,6 +1,15 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,41 +31,40 @@ import io.github.zzeehhqo59.yt.designsystem.PlaylistCover
 
 @Composable
 fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
-                onClose: () -> Unit, onFullscreen: () -> Unit,
-                onQuality: (Int?) -> Unit, onSpeed: (Float) -> Unit, onRetry: () -> Unit,
-                onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
-                seekSeconds: Int = 10,
-                onAudio: (String?) -> Unit = {}, onCaption: (String?) -> Unit = {},
-                onHashtag: (String) -> Unit = {}, onComments: () -> Unit = {},
-                controlsTimeoutSeconds: Int = 4,
-                onPip: (() -> Unit)? = null,
+                dock: VideoDock, onVideoOpen: (VideoSummary) -> Unit, onChannelOpen: (String) -> Unit,
+                onHashtag: (String) -> Unit, onComments: () -> Unit, comments: CommentsViewModel,
+                allowPreview: () -> Boolean, libraryStatus: @Composable () -> Unit = {},
                 onQueueAdd: ((VideoSummary, Boolean) -> Unit)? = null,
                 videoActions: @Composable (VideoSummary) -> Unit = {}) {
-    var settingsOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
     var descriptionOpen by rememberSaveable(state.activeId) { mutableStateOf(false) }
     val list = key(state.activeId) { rememberLazyListState() }
     val inset = if (fullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()
     Surface(Modifier.fillMaxSize(), color = if (fullscreen) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().then(inset)) {
-            WatchPlayer(state, player, fullscreen, onClose, onFullscreen, { settingsOpen = true }, onRetry, seekSeconds,
-                if (fullscreen) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f), pip = onPip, controlsTimeoutSeconds = controlsTimeoutSeconds)
+            val area = if (fullscreen) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            Box(area.then(dock.anchor(mini = false, full = fullscreen)))
             if (!fullscreen) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
                     contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     state.video?.let { video ->
                         item(key = "metadata") {
-                            WatchMetadata(video, onChannelOpen, state.description != null, { descriptionOpen = true }) { videoActions(video) }
+                            Column {
+                                WatchMetadata(video, onChannelOpen, state.description != null, { descriptionOpen = true }) { videoActions(video) }
+                                libraryStatus()
+                            }
                         }
                     }
-                    if (state.video != null) item(key = "comments") {
-                        OutlinedButton(onClick = onComments, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                            Text(stringResource(R.string.comments_title))
+                    state.video?.let { current ->
+                        item(key = "comments") {
+                            CommentPreview(current.id, state.playing, comments, allowPreview, onComments)
                         }
                     }
                     if (state.related.isNotEmpty()) item(key = "related") {
-                        HorizontalDivider()
-                        Text(stringResource(R.string.watch_related), Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                            Text(stringResource(R.string.watch_related), Modifier.padding(top = 6.dp),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     items(state.related, key = { "related:" + it.id }) { video ->
                         RelatedVideo(video, { onVideoOpen(video) }, onQueueAdd?.let { add -> { next -> add(video, next) } })
@@ -65,7 +73,6 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
             }
         }
     }
-    if (settingsOpen) WatchSettingsDialog(state, player, { settingsOpen = false }, onQuality, onSpeed, onAudio, onCaption)
     if (descriptionOpen) state.description?.let { description ->
         VideoDescriptionDialog(description, player, { descriptionOpen = false }, onHashtag)
     }
@@ -75,31 +82,116 @@ fun WatchScreen(state: WatchState, player: Player, fullscreen: Boolean,
 private fun WatchMetadata(video: VideoSummary, channel: (String) -> Unit, hasDescription: Boolean,
                           onDescription: () -> Unit, actions: @Composable () -> Unit) {
     var expanded by rememberSaveable(video.id) { mutableStateOf(false) }
-    val details = listOfNotNull(video.viewCount?.let {
-        stringResource(R.string.watch_views, java.text.NumberFormat.getIntegerInstance().format(it))
-    }, video.publishedLabel?.takeIf { it.isNotBlank() }).joinToString(" · ")
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(video.title, Modifier.clickable { if (hasDescription) onDescription() else expanded = !expanded }, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-        if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (hasDescription) TextButton(onClick = onDescription, contentPadding = PaddingValues(0.dp)) {
-            Text(stringResource(R.string.watch_description_more))
+    val openInfo = { if (hasDescription) onDescription() else expanded = !expanded }
+    Column(Modifier.padding(horizontal = 16.dp).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(video.title, Modifier.fillMaxWidth().clickable(onClick = openInfo),
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+            fontWeight = FontWeight.Bold, maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+        val detail = videoDetails(video)
+        if (detail.isNotBlank() || hasDescription) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).clickable(onClick = openInfo), verticalAlignment = Alignment.CenterVertically) {
+                if (detail.isNotBlank()) Text(detail, Modifier.weight(1f, fill = false).padding(end = 12.dp),
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (hasDescription) Text(stringResource(R.string.watch_description_more),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ChannelAvatar(video.channelAvatarUrl, video.channelName, video.channelUrl?.let { url -> { channel(url) } })
-            Text(video.channelName, Modifier.weight(1f).then(if (video.channelUrl != null) Modifier.clickable {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled = video.channelUrl != null) {
                 video.channelUrl?.let(channel)
-            } else Modifier), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                ChannelAvatar(video.channelAvatarUrl, video.channelName, 38.dp)
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(video.channelName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (video.channelUrl != null) Text(stringResource(R.string.watch_open_channel),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            actions()
         }
-        actions()
+    }
+}
+
+@Composable
+private fun videoDetails(video: VideoSummary): String {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val count = video.viewCount?.takeIf { it >= 0 }?.let {
+        val value = when {
+            it >= 1_000_000_000 -> 1_000_000_000 to "B"
+            it >= 1_000_000 -> 1_000_000 to "M"
+            it >= 1_000 -> 1_000 to "K"
+            else -> 1 to ""
+        }
+        val rendered = remember(it, locale) {
+            java.text.NumberFormat.getNumberInstance(locale).apply {
+                maximumFractionDigits = if (value.first == 1) 0 else 1
+            }.format(it.toDouble() / value.first) + value.second
+        }
+        stringResource(R.string.watch_views_compact, rendered)
+    }
+    return listOfNotNull(count, video.publishedLabel?.takeIf { it.isNotBlank() }).joinToString(" · ")
+}
+
+@Composable
+private fun CommentPreview(videoId: String, playing: Boolean, vm: CommentsViewModel,
+                           allowed: () -> Boolean, open: () -> Unit) {
+    val page by vm.preview.collectAsState()
+    val current = page?.takeIf { it.videoId == videoId }
+    val mayLoad by rememberUpdatedState(allowed)
+    LaunchedEffect(videoId, playing) {
+        if (playing && current == null) {
+            repeat(6) {
+                delay(2_000)
+                if (mayLoad()) {
+                    vm.previewIfIdle(videoId)
+                    return@LaunchedEffect
+                }
+            }
+        }
+    }
+    DisposableEffect(videoId, playing) { onDispose { vm.cancelPreview() } }
+    val first = current?.items?.firstOrNull()
+    val stroke = MaterialTheme.colorScheme.outlineVariant
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(onClick = open, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, stroke.copy(alpha = .45f))) {
+        Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.comments_title), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Canvas(Modifier.size(16.dp)) {
+                    val mid = Offset(size.width * .65f, center.y)
+                    drawLine(secondary, Offset(size.width * .35f, size.height * .2f), mid, 1.5.dp.toPx(), StrokeCap.Round)
+                    drawLine(secondary, mid, Offset(size.width * .35f, size.height * .8f), 1.5.dp.toPx(), StrokeCap.Round)
+                }
+            }
+            if (first != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                ChannelAvatar(first.avatarUrl, first.author, 28.dp)
+                val body = remember(first) {
+                    if (first.html) android.text.Html.fromHtml(first.text.take(1500), android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim()
+                    else first.text
+                }
+                Text(body, Modifier.padding(start = 9.dp), style = MaterialTheme.typography.bodySmall,
+                    color = secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(stringResource(when {
+                    current?.disabled == true -> R.string.watch_preview_disabled
+                    current != null -> R.string.watch_preview_empty
+                    else -> R.string.watch_preview_open
+                }), style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
+        }
     }
 }
 
 @Composable
 private fun RelatedVideo(video: VideoSummary, open: () -> Unit, add: ((Boolean) -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(144.dp).aspectRatio(16f / 9f)) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Box(Modifier.widthIn(max = 460.dp).fillMaxWidth(.42f).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp))) {
             PlaylistCover(video.thumbnailUrl, Modifier.fillMaxSize())
             video.durationSeconds?.takeIf { it > 0 }?.let { seconds ->
                 Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp),
@@ -111,15 +203,18 @@ private fun RelatedVideo(video: VideoSummary, open: () -> Unit, add: ((Boolean) 
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(video.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val info = videoDetails(video)
+            if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (add != null && !video.membersOnly) {
             var menu by remember(video.id) { mutableStateOf(false) }
             val queueLabel = stringResource(R.string.watch_add_queue)
             Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
                     Text("⋮", style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.semantics { contentDescription = queueLabel })
                 }

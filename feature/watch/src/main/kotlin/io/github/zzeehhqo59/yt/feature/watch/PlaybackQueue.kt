@@ -1,6 +1,7 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
 import io.github.zzeehhqo59.yt.core.model.VideoSummary
+import io.github.zzeehhqo59.yt.core.model.PlaybackOption
 
 /** Explicit queue is independent of recommendations. Only user actions reorder it. */
 internal class PlaybackQueue {
@@ -8,7 +9,27 @@ internal class PlaybackQueue {
     private val recent = LinkedHashSet<String>()
     val items: List<VideoSummary> get() = rows.toList()
 
-    fun clear() { rows.clear(); recent.clear() }
+    // Session-only navigation. Keep local playback local; never retain network media URLs here.
+    class Previous(val video: VideoSummary, val local: PlaybackOption?)
+    private val history = ArrayDeque<Previous>()
+    val hasPrevious get() = history.isNotEmpty()
+
+    fun rememberCurrent(video: VideoSummary, local: PlaybackOption?) {
+        history.addLast(Previous(video, local))
+        if (history.size > 50) history.removeFirst()
+    }
+
+    fun previous(current: VideoSummary): Previous? {
+        val prior = history.lastOrNull() ?: return null
+        // Preserve the entire upcoming queue including the item we are leaving.
+        if (rows.size >= 500 && rows.none { it.id == current.id || it.id == prior.video.id }) return null
+        remove(prior.video.id)
+        remove(current.id)
+        rows.add(0, current)
+        return history.removeLast()
+    }
+
+    fun clear() { rows.clear(); recent.clear(); history.clear() }
     fun played(id: String) {
         recent.remove(id)
         recent.add(id)

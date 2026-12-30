@@ -19,7 +19,7 @@ fun HomeScreen(state: FeedState, select: (BrowseTopic, Boolean) -> Unit, refresh
                more: () -> Unit, retry: () -> Unit, open: (VideoSummary) -> Unit, channel: (String) -> Unit,
                personalized: Boolean = false, scrollRequest: Int = 0,
                hiddenTopics: Set<String> = emptySet(), onLeave: () -> Unit = {}) {
-    var topic by remember { mutableStateOf(BrowseTopic.HOME.name) }
+    var topic by rememberSaveable { mutableStateOf(BrowseTopic.HOME.name) }
     val effectiveTopic = if (topic in hiddenTopics) BrowseTopic.HOME.name else topic
     val latestOnLeave by rememberUpdatedState(onLeave)
     val thai = LocalConfiguration.current.locales[0].language == "th"

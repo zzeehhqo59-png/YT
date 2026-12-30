@@ -15,16 +15,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 /** A second presentation of the same session, never a second player. */
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: () -> Unit, close: () -> Unit) {
+fun MiniPlayer(state: WatchState, player: Player, dock: VideoDock, expand: () -> Unit, toggle: () -> Unit, close: () -> Unit) {
     if (state.activeId == null) return
     val latestExpand by rememberUpdatedState(expand)
     val expandLabel = stringResource(R.string.watch_expand)
@@ -39,12 +35,12 @@ fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: ()
         else -> R.drawable.mini_play
     }
     var progress by remember(state.activeId) { mutableFloatStateOf(0f) }
-    LaunchedEffect(player, state.activeId, state.phase) {
+    LaunchedEffect(player, state.activeId, state.phase, state.playing) {
         while (true) {
             val duration = player.duration
             progress = if (duration > 0 && player.isCurrentMediaItemSeekable)
                 (player.currentPosition.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
-            delay(500)
+            delay(if (player.isPlaying) 500L else 1_000L)
         }
     }
     Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -57,20 +53,7 @@ fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: ()
                     onDragEnd = { if (dy <= -40.dp.toPx()) latestExpand() })
             }.heightIn(min = 60.dp).padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(88.dp).aspectRatio(16f / 9f).background(Color.Black)) {
-                    AndroidView(factory = { context ->
-                        PlayerView(context).apply {
-                            useController = false
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                            this.player = player
-                        }
-                    }, update = { it.player = player }, onReset = null, onRelease = { it.player = null },
-                        modifier = Modifier.fillMaxSize())
-                    if (state.phase == WatchPhase.RESOLVING || state.phase == WatchPhase.PREPARING)
-                        CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp),
-                            color = Color.White, strokeWidth = 2.dp)
-                    Box(Modifier.matchParentSize().clickable(onClickLabel = expandLabel, onClick = expand))
-                }
+                Box(Modifier.width(92.dp).aspectRatio(16f / 9f).background(Color.Black).then(dock.anchor(mini = true)))
                 Column(Modifier.weight(1f).clickable(onClickLabel = expandLabel, onClick = expand)
                     .padding(horizontal = 8.dp, vertical = 4.dp)) {
                     Text(state.video?.title ?: stringResource(R.string.watch_resolving),
@@ -87,7 +70,7 @@ fun MiniPlayer(state: WatchState, player: Player, expand: () -> Unit, toggle: ()
                 }
             }
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp),
-                trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                color = WatchAccent, trackColor = MaterialTheme.colorScheme.surfaceVariant)
         }
     }
 }

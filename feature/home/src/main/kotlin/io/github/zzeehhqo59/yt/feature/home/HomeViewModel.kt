@@ -89,13 +89,22 @@ class HomeViewModel(extractor: VideoExtractor, private val diagnostics: Diagnost
     }
     fun deactivate() {
         selected = null
-        activeKey = null
-        exploreQuery = null
-        feed.clear()
+        // Keep just the visible feed and its cursor in this VM, never a cold-start snapshot.
+        if (!feed.suspendVisiblePage()) {
+            activeKey = null
+            exploreQuery = null
+        }
     }
     fun more() = feed.more()
     fun retry() = feed.retry()
-    fun trimMemory() = feed.trimMemory()
+    fun trimMemory() {
+        if (selected == null) {
+            feed.clear()
+            activeKey = null
+            exploreQuery = null
+        }
+        feed.trimMemory()
+    }
 
     suspend fun clearCacheAndAwait() {
         feed.clearStored()

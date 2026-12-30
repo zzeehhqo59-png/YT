@@ -1,6 +1,9 @@
 package io.github.zzeehhqo59.yt.feature.watch
 
 import android.content.Context
+import android.os.SystemClock
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticOutcome
 import io.github.zzeehhqo59.yt.engine.recommendation.RecommendationStore
 import io.github.zzeehhqo59.yt.core.database.LocalLibrary
 import kotlinx.coroutines.delay
@@ -38,6 +41,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                      private val diagnostics: DiagnosticStore, private val library: LocalLibrary,
                      private val recommendations: RecommendationStore) : ViewModel() {
@@ -100,22 +104,38 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun moveInQueue(id: String, delta: Int) { playQueue.move(id, delta); publishQueue(); prefetch.clear() }
     fun clearUpcoming() { playQueue.items.forEach { playQueue.remove(it.id) }; offlineQueueOptions.clear(); publishQueue(); prefetch.clear() }
     fun playQueued(id: String) {
-        val video = playQueue.take(id) ?: return
-        publishQueue()
-        val offlineOption = offlineQueueOptions.remove(video.id)
-        if (offlineOption != null) {
-            prefetch.clear()
-            startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(offlineOption)), restore = false)
-        } else {
-            prefetch.retain(video.id)
-            startVideo(video.id, null, restore = false, keepAudioMode = true, knownShort = video.isShort)
-        }
+        val target = playQueue.take(id) ?: return
+        advance(target)
     }
+
     fun next() {
         if (shortMode || videoId == null) return
-        val video = playQueue.pop() ?: upcoming() ?: return
+        val target = playQueue.pop() ?: upcoming() ?: return
+        advance(target)
+    }
+
+    private fun advance(target: VideoSummary) {
+        mutable.value.video?.let { playQueue.rememberCurrent(it, offlinePlan?.options?.firstOrNull()) }
+        playTarget(target, offlineQueueOptions.remove(target.id))
+    }
+
+    val hasPrevious: Boolean get() = !shortMode && playQueue.hasPrevious
+
+    fun previous() {
+        if (shortMode) return
+        val current = mutable.value.video ?: return
+        val prior = playQueue.previous(current)
+        if (prior == null) {
+            if (controller.seekable) player.seekToDefaultPosition()
+            return
+        }
+        offlineQueueOptions.remove(prior.video.id)
+        offlinePlan?.options?.firstOrNull()?.let { offlineQueueOptions[current.id] = it }
+        playTarget(prior.video, prior.local)
+    }
+
+    private fun playTarget(video: VideoSummary, offlineOption: PlaybackOption?) {
         publishQueue()
-        val offlineOption = offlineQueueOptions.remove(video.id)
         if (offlineOption != null) {
             prefetch.clear()
             startVideo(video.id, null, offline = io.github.zzeehhqo59.yt.core.model.PlaybackPlan(video, listOf(offlineOption)), restore = false)
@@ -124,6 +144,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             startVideo(video.id, null, restore = false, keepAudioMode = true, knownShort = video.isShort)
         }
     }
+
     fun setAdvanced(value: AdvancedPlaybackPreferences) {
         if (value.defaultSpeed !in PlaybackPreferences.PLAYBACK_SPEEDS || value.controlsTimeoutSeconds !in PlaybackPreferences.CONTROL_TIMEOUTS) return
         advancedEdited = true
@@ -131,7 +152,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         advancedWrites.trySend(value)
         if (videoId != null && !manualQuality && offlinePlan == null) {
             applyNetworkQuality()
-            if (options.firstOrNull { it.id == mutable.value.selectedId }?.let(QualitySelector::adaptive) == true) controller.updateAdaptiveCap(preferredHeight)
+            if (options.firstOrNull { it.id == mutable.value.selectedId }?.let(QualitySelector::adaptive) == true) controller.updateAdaptiveCap(preferredHeight, qualityPolicy > 0)
         }
         if (!mayPlay()) { pendingPlay = false; controller.pause() }
         prefetch.clear()
@@ -198,7 +219,95 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     private var appearanceEdited = false
     private val languageWrites = Channel<Pair<String?, String?>>(Channel.CONFLATED)
 
+    private var health = PlaybackHealth()
+    private var recovery: Job? = null
+    private var dropped = 0
+    private var droppedWindowMs = 0L
+    private var lastDropReport = 0L
+
+    private val analytics = object : AnalyticsListener {
+        override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            if (released || !videoEnabled() || mutable.value.phase != WatchPhase.READY || droppedFrames <= 0) return
+            if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount || eventTime.timeline.getWindow(eventTime.windowIndex,
+                    androidx.media3.common.Timeline.Window()).mediaItem.mediaId != videoId) return
+            dropped += droppedFrames
+            droppedWindowMs += elapsedMs.coerceAtLeast(0)
+            if (SystemClock.elapsedRealtime() - lastDropReport >= 10_000) flushDrops()
+        }
+    }
+
+    private fun flushDrops() {
+        if (dropped == 0) return
+        diagnostics.observe(Operation.PLAY_DROPPED_FRAMES, droppedWindowMs, dropped, DiagnosticOutcome.OBSERVED)
+        dropped = 0
+        droppedWindowMs = 0L
+        lastDropReport = SystemClock.elapsedRealtime()
+    }
+
+    private fun finishWait() {
+        recovery?.cancel()
+        recovery = null
+        health.finishWait(SystemClock.elapsedRealtime())?.let {
+            diagnostics.observe(Operation.PLAY_REBUFFER, it, 1, DiagnosticOutcome.OBSERVED)
+        }
+    }
+
+    private fun resetTracking() {
+        finishWait()
+        health.resetSource()
+        flushDrops()
+    }
+
+    private fun spareBandwidth() = player.isPlaying && PlaybackHealth.canPrefetch(
+        player.totalBufferedDuration, player.duration - player.currentPosition, player.playbackParameters.speed, shortMode)
+
+    fun canPreviewComments() = foreground && !shortMode && offlinePlan == null && mutableAdvanced.value.prefetch &&
+        spareBandwidth() && wifi() && network?.isActiveNetworkMetered == false
+
+    private fun mayReduce() = !manualQuality && qualityPolicy <= 0 && !shortMode && offlinePlan == null &&
+        !audioMode && videoEnabled() && mayPlay() && controller.seekable && !player.isCurrentMediaItemLive
+
+    private fun trackWait() {
+        val timeout = health.beginWait(SystemClock.elapsedRealtime()) ?: return
+        prefetch.clear()
+        val current = options.firstOrNull { it.id == mutable.value.selectedId } ?: return
+        // Media3 handles a manifest itself. Only a starving fixed stream needs a one-off replacement.
+        if (!mayReduce() || QualitySelector.adaptive(current)) return
+        recovery = viewModelScope.launch {
+            delay(timeout)
+            if (released || !player.playWhenReady || player.playbackState != Player.STATE_BUFFERING ||
+                player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE ||
+                player.totalBufferedDuration > 750L || current.id != mutable.value.selectedId) return@launch
+            val now = SystemClock.elapsedRealtime()
+            val next = health.lower(now, mayReduce(), current, playableOptions()) ?: return@launch
+            val waited = now - (health.waitingSince ?: return@launch)
+            recovery = null
+            finishWait()
+            health.switched(now)
+            diagnostics.observe(Operation.PLAY_AUTO_STEP_DOWN, waited, requireNotNull(next.height), DiagnosticOutcome.OBSERVED)
+            prepare(next, controller.position, true)
+        }
+    }
+
     private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (released) return
+            when {
+                player.isPlaying -> {
+                    finishWait()
+                    health.playing()
+                }
+                mutable.value.phase == WatchPhase.READY && player.playWhenReady &&
+                    player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                    player.playbackState == Player.STATE_BUFFERING -> trackWait()
+                else -> {
+                    finishWait()
+                    health.resetSource()
+                    if (player.playbackState == Player.STATE_ENDED || !player.playWhenReady) flushDrops()
+                }
+            }
+        }
+
         @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
             val current = options.firstOrNull { it.id == mutable.value.selectedId } ?: return
@@ -238,6 +347,11 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
             if (mutable.value.phase == WatchPhase.READY) history.save(mutable.value.video)
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                finishWait()
+                health.resetSource()
+                prefetch.clear()
+            }
             history.discontinuity()
         }
         override fun onPlayerError(error: PlaybackException) {
@@ -288,6 +402,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     init {
+        controller.addAnalyticsListener(analytics)
         player.addListener(listener)
         viewModelScope.launch { loadQuality() }
         viewModelScope.launch {
@@ -369,13 +484,14 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                     prefetch.clear()
                     if (videoId != null && !manualQuality && offlinePlan == null) {
                         applyNetworkQuality()
-                        if (options.firstOrNull { it.id == mutable.value.selectedId }?.let(QualitySelector::adaptive) == true) controller.updateAdaptiveCap(preferredHeight)
+                        if (options.firstOrNull { it.id == mutable.value.selectedId }?.let(QualitySelector::adaptive) == true) controller.updateAdaptiveCap(preferredHeight, qualityPolicy > 0)
                     }
                 }
                 if (player.isPlaying && mutable.value.phase == WatchPhase.READY) {
                     history.save(mutable.value.video)
+                    if (dropped > 0 && SystemClock.elapsedRealtime() - lastDropReport >= 10_000) flushDrops()
                     if (mutableAdvanced.value.prefetch && !shortMode && foreground && offlinePlan == null && player.duration > 0 &&
-                        player.duration - controller.position in 1..30_000L) {
+                        player.duration - controller.position in 1..30_000L && spareBandwidth()) {
                         upcoming()?.let { prefetch.schedule(it.id, Operation.RESOLVE_STREAM) }
                     }
                 }
@@ -446,8 +562,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         val mode = mutableAdvanced.value.preload(onWifi)
         if (mode < 0 || !shortMode || !foreground || mutable.value.phase != WatchPhase.READY || !player.isPlaying) return
         val height = PlaybackPreferences.qualityHeight(mutableAdvanced.value.quality(true, onWifi), true, onWifi)
-        prefetch.scheduleWindow(ids.filter { it != videoId }, mode + 1, mode) { plan ->
-            if (foreground && shortMode && player.isPlaying && onWifi == wifi()) {
+        prefetch.scheduleWindow(ids.filter { it != videoId }, mode + 1, if (spareBandwidth()) mode else 0) { plan ->
+            if (foreground && shortMode && spareBandwidth() && onWifi == wifi()) {
                 // The warm option must match the option used in resolve, including the original audio track.
                 val option = QualitySelector.choose(plan.options, height, preferAdaptive = false)
                 if (option != null) {
@@ -467,6 +583,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
                            offline: io.github.zzeehhqo59.yt.core.model.PlaybackPlan? = null, restore: Boolean = short == null,
                            keepAudioMode: Boolean = false, knownShort: Boolean = false) {
         history.save(mutable.value.video)
+        resetTracking()
+        health = PlaybackHealth()
         // Stop old media before switching the history identity or collecting new visit evidence.
         load?.cancel()
         controller.stop()
@@ -497,6 +615,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     /** Closing is different from minimizing: cancel resolution, checkpoint and release media items. */
     fun close() {
+        resetTracking()
         history.save(mutable.value.video)
         history.reset()
         shortMode = false
@@ -563,14 +682,19 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     fun selectQuality(height: Int?) {
         if (audioMode || offlinePlan != null || (height != null && height !in 1..8640)) return
         if (!qualityLoaded || mutable.value.phase == WatchPhase.RESOLVING || options.isEmpty()) return
+        resetTracking()
+        if (player.isPlaying) health.playing()
         manualQuality = height != null
         if (manualQuality) { preferredHeight = height; qualityPolicy = height ?: 0; mutable.update { it.copy(preferredHeight = height) } }
         else applyNetworkQuality()
         adaptiveFallback = false
         val option = QualitySelector.choose(playableOptions(), preferredHeight, preferAdaptive = !shortMode && !manualQuality && qualityPolicy <= 0) ?: return
         val previous = options.firstOrNull { it.id == mutable.value.selectedId }
-        // For adaptive sources the same URL may need a different track cap.
-        if (previous?.id == option.id && !QualitySelector.adaptive(option) && mutable.value.error == null) return
+        if (previous?.id == option.id && mutable.value.error == null) {
+            // Keep the existing decoder, position, buffer, audio and caption overrides.
+            if (QualitySelector.adaptive(option)) controller.updateAdaptiveCap(preferredHeight, manualQuality || qualityPolicy > 0)
+            return
+        }
         history.save(mutable.value.video)
         val position = if (controller.seekable) controller.position else resumePosition
         val play = player.playWhenReady || mutable.value.phase == WatchPhase.FAILED
@@ -592,8 +716,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     private fun playableOptions(): List<PlaybackOption> =
-        if (mutable.value.selectedAudioId != null) options.filter { it.kind == SourceKind.MERGED }.ifEmpty { options }
-        else options
+        QualitySelector.forAudio(options, mutable.value.selectedAudioId != null, manualAudioId != null)
 
     private fun restartTracks(option: PlaybackOption) {
         history.save(mutable.value.video)
@@ -685,6 +808,7 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
 
     private fun resolve(position: Long, play: Boolean, refresh: Boolean, restore: Boolean = false) {
         val id = videoId ?: return
+        resetTracking()
         val operation = if (refresh) Operation.REFRESH_STREAM else Operation.RESOLVE_STREAM
         load?.cancel()
         pendingPlay = play
@@ -762,7 +886,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
     }
 
     private fun prepare(option: PlaybackOption, position: Long, play: Boolean) {
-        prepareStartedAt = android.os.SystemClock.elapsedRealtime()
+        resetTracking()
+        prepareStartedAt = SystemClock.elapsedRealtime()
         pendingPlay = play
         resumePosition = position
         mutable.update { it.copy(phase = WatchPhase.PREPARING, selectedId = option.id, actualHeight = null, error = null, playing = false) }
@@ -799,6 +924,8 @@ class WatchViewModel(context: Context, private val extractor: PlaybackExtractor,
         languageWrites.close()
         appearanceWrites.close()
         advancedWrites.close()
+        resetTracking()
+        controller.removeAnalyticsListener(analytics)
         player.removeListener(listener)
         controller.release()
         super.onCleared()
