@@ -1,0 +1,9 @@
+<resources>
+    <string name="research_incidents">แอปเด้งและค้าง (%1$d)</string>
+    <string name="research_incident_note">เมื่อเปิดแอปอีกครั้ง ระบบจะตรวจเหตุที่แอปปิดล่าสุด ประวัติจาก Android อาจไม่ครบ เก็บเฉพาะข้อมูลทางเทคนิคในเครื่องไม่เกิน 7 วัน</string>
+    <string name="research_only">ดูรายงานเฉพาะเหตุแอปปิด</string>
+    <string name="research_crash">แอปเด้งจากข้อผิดพลาดที่ไม่ได้จัดการ</string>
+    <string name="research_anr">แอปค้างและไม่ตอบสนอง</string>
+    <string name="research_native">แอปเด้งในส่วนโค้ดเนทีฟ</string>
+    <string name="research_memory">ระบบปิดแอปเพราะหน่วยความจำต่ำ</string>
+</resources>

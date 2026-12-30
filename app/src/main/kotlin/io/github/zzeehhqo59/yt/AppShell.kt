@@ -1,6 +1,7 @@
 package io.github.zzeehhqo59.yt
 
 import androidx.activity.compose.BackHandler
+import io.github.zzeehhqo59.yt.core.diagnostics.ResearchScreen
 import io.github.zzeehhqo59.yt.engine.recommendation.RecommendationStore
 import io.github.zzeehhqo59.yt.engine.recommendation.canBlockChannel
 import androidx.compose.foundation.layout.*
@@ -111,6 +112,16 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
     val globalShortsVisible = mode == PlaybackPresentation.MINI && destination == Destination.SHORTS && channelUrl == null && !searchOpen
     val channelShortsVisible = mode == PlaybackPresentation.MINI && channelUrl != null && channelShortId != null && !searchOpen
     val shortsVisible = globalShortsVisible || channelShortsVisible
+    SideEffect {
+        CrashResearch.screen = when {
+            shortsVisible -> ResearchScreen.SHORTS
+            mode == PlaybackPresentation.FULLSCREEN -> ResearchScreen.FULLSCREEN
+            mode == PlaybackPresentation.WATCH -> ResearchScreen.WATCH
+            playback.activeId != null && !settingsVisible -> ResearchScreen.MINI
+            destination == Destination.HOME && !searchOpen && channelUrl == null -> ResearchScreen.HOME
+            else -> ResearchScreen.BROWSE
+        }
+    }
     val shortsFeed by shorts.state.collectAsStateWithLifecycle()
     val thai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
     LaunchedEffect(shortsVisible, thai) {

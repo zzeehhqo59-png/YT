@@ -19,7 +19,10 @@ class YtApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        AppGraph.diagnostics.attach(scope, io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticDisk(File(filesDir, "diagnostics-v1.txt")))
+        val crash = CrashResearch(this)
+        crash.install()
+        AppGraph.diagnostics.attach(scope, io.github.zzeehhqo59.yt.core.diagnostics.DiagnosticDisk(File(filesDir, "diagnostics-v1.txt")),
+            crash::recover, crash::acknowledge)
         scope.launch {
             try { AppGraph.cache(this@YtApplication).maintain() }
             catch (_: Exception) { AppGraph.diagnostics.report(ErrorCode.CACHE_WRITE, Operation.FEED_CACHE) }

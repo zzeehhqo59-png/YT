@@ -177,6 +177,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        CrashResearch.background = false
         started = true
         connectedWatch?.setForeground(true)
     }
@@ -250,6 +251,7 @@ class MainActivity : ComponentActivity() {
         started = false
         connectedWatch?.setForeground(false, isChangingConfigurations)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        CrashResearch.background = true
         super.onStop()
     }
 }

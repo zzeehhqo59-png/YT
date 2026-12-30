@@ -35,6 +35,7 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
         when (filter) {
             1 -> events.filter { it.outcome == DiagnosticOutcome.ERROR || it.outcome == DiagnosticOutcome.RETRY }
             2 -> events.filter { it.code == ErrorCode.TIMING || it.code == ErrorCode.OBSERVATION }
+            3 -> events.filter { it.code == ErrorCode.INCIDENT }
             else -> events
         }
     }
@@ -94,9 +95,17 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text(stringResource(R.string.diag_all)) })
+                FilterChip(selected = filter == 3, onClick = { filter = 3 }, label = {
+                    Text(stringResource(R.string.research_incidents, events.count { it.code == ErrorCode.INCIDENT }))
+                })
                 FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text(stringResource(R.string.diag_errors)) })
                 FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text(stringResource(R.string.diag_performance)) })
             }
+            Text(stringResource(R.string.research_incident_note), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (filter == 3 && visible.isNotEmpty()) OutlinedButton(
+                onClick = { preview = DiagnosticReport.format(visible, buildLabel) }, modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.research_only)) }
             Text(stringResource(R.string.diag_count, visible.size, events.size), style = MaterialTheme.typography.labelMedium)
             if (events.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.profile_clear)) }
         }
@@ -109,6 +118,15 @@ fun DiagnosticsScreen(events: List<DiagnosticEvent>, buildLabel: String, onBack:
                             MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.titleMedium)
                     Text(event.operation.name)
+                    event.incident?.let { info ->
+                        Text(stringResource(when (event.operation) {
+                            Operation.APP_CRASH -> R.string.research_crash
+                            Operation.APP_ANR -> R.string.research_anr
+                            Operation.NATIVE_CRASH -> R.string.research_native
+                            else -> R.string.research_memory
+                        }), style = MaterialTheme.typography.titleSmall)
+                        SelectionContainer { Text(info.summary(), style = MaterialTheme.typography.bodySmall) }
+                    }
                     Text(java.time.Instant.ofEpochMilli(event.timestampMillis).toString() + " · " + event.build,
                         style = MaterialTheme.typography.bodySmall)
                     event.reason?.let { Text(it.name) }
