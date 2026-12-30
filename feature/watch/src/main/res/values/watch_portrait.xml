@@ -1,0 +1,8 @@
+<resources>
+    <string name="watch_open_channel">View channel</string>
+    <string name="watch_views_compact">%1$s views</string>
+    <string name="watch_preview_open">Tap to read comments</string>
+    <string name="watch_preview_disabled">Comments are turned off</string>
+    <string name="watch_preview_empty">No comments yet</string>
+    <string name="watch_video_options_title">Video options</string>
+</resources>

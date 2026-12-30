@@ -25,7 +25,7 @@ internal fun RelativeTimeBar(position: Long, duration: Long, preview: Long?,
     val seekAction by rememberUpdatedState(onSeek)
     val fraction = ((preview ?: position).toDouble() / duration.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
     val label = stringResource(R.string.watch_seek_bar)
-    Canvas(Modifier.fillMaxWidth().height(32.dp)
+    Canvas(Modifier.fillMaxWidth().height(28.dp)
         .semantics {
             contentDescription = label
             progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
@@ -59,7 +59,7 @@ internal fun RelativeTimeBar(position: Long, duration: Long, preview: Long?,
         val x = inset + (end - inset) * fraction
         val center = size.height / 2
         drawLine(Color.White.copy(alpha = .35f), Offset(inset, center), Offset(end, center), 3.dp.toPx(), StrokeCap.Round)
-        drawLine(Color(0xFFFF0033), Offset(inset, center), Offset(x, center), 3.dp.toPx(), StrokeCap.Round)
-        drawCircle(Color(0xFFFF0033), 6.dp.toPx(), Offset(x, center))
+        drawLine(WatchAccent, Offset(inset, center), Offset(x, center), 3.dp.toPx(), StrokeCap.Round)
+        drawCircle(WatchAccent, 6.dp.toPx(), Offset(x, center))
     }
 }

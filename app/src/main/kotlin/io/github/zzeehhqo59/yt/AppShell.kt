@@ -38,6 +38,8 @@ import io.github.zzeehhqo59.yt.feature.shorts.ShortsFeedViewModel
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedScreen
 import io.github.zzeehhqo59.yt.feature.subscriptions.SubscriptionFeedViewModel
 import io.github.zzeehhqo59.yt.feature.watch.MiniPlayer
+import io.github.zzeehhqo59.yt.feature.watch.VideoDock
+import io.github.zzeehhqo59.yt.feature.watch.VideoStage
 import io.github.zzeehhqo59.yt.feature.watch.CommentsSheet
 import io.github.zzeehhqo59.yt.feature.watch.CommentsViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -283,17 +285,26 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         return
     }
 
-    if (mode != PlaybackPresentation.MINI) {
+    val dock = remember { VideoDock() }
+    Box(Modifier.fillMaxSize()) {
+    val mini = mode == PlaybackPresentation.MINI
+    if (!mini || (playback.activeId != null && !settingsVisible && !shortsVisible && !watch.isShortSession)) {
+        VideoStage(dock, playback, watch.player, mini, mode == PlaybackPresentation.FULLSCREEN,
+            minimize = { presentation = mode.back().name },
+            expand = { presentation = PlaybackPresentation.WATCH.name },
+            full = { presentation = if (mode == PlaybackPresentation.FULLSCREEN)
+                PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
+            quality = watch::selectQuality, speed = watch::selectSpeed, retry = watch::retry,
+            audio = watch::selectAudio, caption = watch::selectCaption, seekSeconds = seekSeconds,
+            pip = if (pipSupported) onPip else null, timeout = advanced.controlsTimeoutSeconds)
+    }
+    if (!mini) {
         holder.SaveableStateProvider("watch") {
         WatchScreen(playback.copy(related = visible(playback.related)), watch.player, mode == PlaybackPresentation.FULLSCREEN,
-            onClose = { presentation = mode.back().name },
-            onFullscreen = { presentation = if (mode == PlaybackPresentation.FULLSCREEN)
-                PlaybackPresentation.WATCH.name else PlaybackPresentation.FULLSCREEN.name },
-            onQuality = watch::selectQuality, onSpeed = watch::selectSpeed, onRetry = watch::retry,
-            onVideoOpen = ::openVideo, onChannelOpen = ::openChannel, seekSeconds = seekSeconds,
-            onAudio = watch::selectAudio, onCaption = watch::selectCaption, onHashtag = ::openHashtag, onComments = { commentsVideo = playback.activeId },
-            controlsTimeoutSeconds = advanced.controlsTimeoutSeconds,
-            onPip = if (pipSupported) onPip else null, onQueueAdd = watch::addToQueue) { video ->
+            dock = dock, onVideoOpen = ::openVideo, onChannelOpen = ::openChannel,
+            onHashtag = ::openHashtag, onComments = { commentsVideo = playback.activeId },
+            comments = commentsVm, allowPreview = watch::canPreviewComments,
+            libraryStatus = { LibraryStatus(local, library) }, onQueueAdd = watch::addToQueue) { video ->
             WatchActions(video, local, library, download = { downloadAll(listOf(video)) },
                 queue = { queueOpen = true }, audioOnly = playback.audioOnly,
                 audioAvailable = playback.audioOnlyAvailable && playback.phase == io.github.zzeehhqo59.yt.feature.watch.WatchPhase.READY,
@@ -312,7 +323,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
             confirmButton = { TextButton(onClick = { offlineMessage = null }) { Text(if (thai) "ตกลง" else "OK") } }) }
         if (playlistBusy) AlertDialog(onDismissRequest = {}, title = { Text(if (thai) "กำลังโหลดเพลย์ลิสต์" else "Loading playlist") },
             text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})
-        return
+        return@Box
     }
 
     var pickerVideo by remember { mutableStateOf<VideoSummary?>(null) }
@@ -358,7 +369,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         },
         bottomBar = {
             if (!settingsVisible && !channelShortsVisible) Column {
-                if (playback.activeId != null && !shortsVisible && !watch.isShortSession) MiniPlayer(playback, watch.player,
+                if (playback.activeId != null && !shortsVisible && !watch.isShortSession) MiniPlayer(playback, watch.player, dock,
                     expand = { presentation = PlaybackPresentation.WATCH.name },
                     toggle = watch::togglePlayback,
                     close = { watch.close(); presentation = PlaybackPresentation.MINI.name })
@@ -577,6 +588,7 @@ internal fun AppShell(state: SettingsUiState, events: List<DiagnosticEvent>,
         title = { Text(blockLabel) }, text = { Text(stringResource(R.string.rec_block_confirm, video.channelName)) },
         confirmButton = { TextButton(onClick = { recommendations.block(video); blockTarget = null }) { Text(blockLabel) } },
         dismissButton = { TextButton(onClick = { blockTarget = null }) { Text(stringResource(R.string.local_cancel)) } }) }
+    }
     }
 }
 

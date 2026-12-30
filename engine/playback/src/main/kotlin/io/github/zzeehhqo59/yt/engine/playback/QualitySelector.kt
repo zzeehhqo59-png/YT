@@ -6,6 +6,13 @@ import io.github.zzeehhqo59.yt.core.model.SourceKind
 object QualitySelector {
     fun adaptive(option: PlaybackOption) = option.kind == SourceKind.DASH || option.kind == SourceKind.HLS
 
+    /** An auto-selected original can use the matching native track on a manifest.
+     * A specific external track needs a separate audio URL. Never silently swap it for muxed audio. */
+    fun forAudio(options: List<PlaybackOption>, separate: Boolean, manual: Boolean): List<PlaybackOption> {
+        if (!separate) return options
+        return options.filter { it.kind == SourceKind.MERGED || (!manual && adaptive(it)) }.ifEmpty { options }
+    }
+
     /**
      * Auto uses Media3 adaptive selection for a real DASH/HLS manifest. If no manifest
      * is available (or it failed), use a conservative fixed source, normally <=720p.

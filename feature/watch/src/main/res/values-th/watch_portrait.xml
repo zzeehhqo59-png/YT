@@ -1,0 +1,8 @@
+<resources>
+    <string name="watch_open_channel">ดูช่อง</string>
+    <string name="watch_views_compact">%1$s ครั้ง</string>
+    <string name="watch_preview_open">แตะเพื่ออ่านความคิดเห็น</string>
+    <string name="watch_preview_disabled">ปิดความคิดเห็นแล้ว</string>
+    <string name="watch_preview_empty">ยังไม่มีความคิดเห็น</string>
+    <string name="watch_video_options_title">ตัวเลือกวิดีโอ</string>
+</resources>

@@ -16,12 +16,13 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import io.github.zzeehhqo59.yt.core.model.SourceKind
 
+@OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
                                  quality: (Int?) -> Unit, speed: (Float) -> Unit,
-                                 audio: (String?) -> Unit = {}, caption: (String?) -> Unit = {}) {
-    var page by remember { mutableStateOf(0) }
+                                 audio: (String?) -> Unit = {}, caption: (String?) -> Unit = {}, initialPage: Int = 0) {
+    var page by remember(state.activeId, initialPage) { mutableIntStateOf(initialPage) }
     var manifestHeights by remember { mutableStateOf(emptyList<Int>()) }
     var nativeAudio by remember { mutableStateOf(emptyList<NativeAudioChoice>()) }
     var nativeCaptions by remember { mutableStateOf(emptyList<NativeAudioChoice>()) }
@@ -50,10 +51,22 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
     val actual = state.actualHeight ?: current?.height
     val actualLabel = actual?.let { "${it}p" } ?: "—"
     val canSelect = !state.audioOnly && state.choices.isNotEmpty() && state.phase != WatchPhase.RESOLVING
-    AlertDialog(onDismissRequest = close,
-        title = { Text(stringResource(when (page) { 1 -> R.string.watch_quality; 2 -> R.string.watch_speed; 3 -> R.string.watch_audio_tracks; 4 -> R.string.watch_captions; else -> R.string.watch_settings })) },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(when (page) {
+                    1 -> R.string.watch_quality
+                    2 -> R.string.watch_speed
+                    3 -> R.string.watch_audio_tracks
+                    4 -> R.string.watch_captions
+                    else -> R.string.watch_settings
+                }), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { if (page == initialPage) close() else page = 0 }) {
+                    Text(stringResource(if (page == initialPage) R.string.watch_done else R.string.watch_back))
+                }
+            }
+            HorizontalDivider()
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(key(page) { rememberScrollState() })) {
                 when (page) {
                     0 -> {
                         SettingsRow(stringResource(R.string.watch_quality), preferredLabel, canSelect) { page = 1 }
@@ -108,10 +121,8 @@ fun WatchSettingsDialog(state: WatchState, player: Player, close: () -> Unit,
                 if (state.qualitySaveFailed) Text(stringResource(R.string.watch_quality_save_failed), color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall)
             }
-        },
-        confirmButton = { TextButton(onClick = { if (page == 0) close() else page = 0 }) {
-            Text(stringResource(if (page == 0) R.string.watch_done else R.string.watch_back))
-        } })
+        }
+    }
 }
 
 @Composable
@@ -119,7 +130,7 @@ private fun SettingsRow(label: String, value: String, enabled: Boolean, select: 
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, onClick = select),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.widthIn(max = 150.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

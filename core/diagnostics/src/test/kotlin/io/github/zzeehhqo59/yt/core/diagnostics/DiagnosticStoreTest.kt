@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DiagnosticStoreTest {
+    @Test fun playbackObservationsAreRoundTrippableAndSeparateFromStartup() {
+        val store = DiagnosticStore()
+        store.observe(Operation.PLAY_REBUFFER, 750L, 1, DiagnosticOutcome.OBSERVED)
+        store.observe(Operation.PLAY_DROPPED_FRAMES, 2300L, 52, DiagnosticOutcome.OBSERVED)
+        store.observe(Operation.PLAY_AUTO_STEP_DOWN, 4000L, 480, DiagnosticOutcome.OBSERVED)
+        val events = store.events.value
+        assertEquals(events, events.map { DiagnosticReport.decode(DiagnosticReport.encode(it)) })
+        val report = DiagnosticReport.format(events, "unit")
+        assertTrue(report.contains("stalls=1"))
+        assertTrue(report.contains("dropped_frames=52"))
+        assertTrue(report.contains("height_px=480"))
+        assertFalse(report.contains("PLAY_READY"))
+    }
+
     @Test fun boundedNewestFirst() {
         val store = DiagnosticStore(2)
         store.report(ErrorCode.SETTINGS_READ, Operation.READ_THEME)

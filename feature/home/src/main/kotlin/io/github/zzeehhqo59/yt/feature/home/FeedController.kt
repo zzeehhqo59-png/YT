@@ -133,6 +133,19 @@ internal class FeedController(
 
     fun trimMemory() { val active = key?.let { cache[it] }; cache.clear(); if (active != null) key?.let { cache[it] = active } }
 
+    /** Release work competing with video playback without throwing away a good visible page. */
+    fun suspendVisiblePage(): Boolean {
+        val page = mutable.value
+        if (key == null || !page.loaded || page.items.isEmpty()) {
+            clear()
+            return false
+        }
+        job?.cancel()
+        job = null
+        mutable.value = page.copy(loading = false, loadingMore = false)
+        return true
+    }
+
     fun clear() { job?.cancel(); key = null; mutable.value = FeedState(); failedMore = false }
 
     /** Cancel requests and serialize deletion with disk writes, without waiting for network IO. */

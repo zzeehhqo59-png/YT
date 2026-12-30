@@ -38,6 +38,21 @@ class PlaybackQueueTest {
         assertNull(queue.suggested(related, "current") { it.id != "hidden" })
     }
 
+    @Test fun previousRestoresLocalSourceAndPreservesForwardOrder() {
+        val queue = PlaybackQueue()
+        val local = io.github.zzeehhqo59.yt.core.model.PlaybackOption("offline", 720,
+            io.github.zzeehhqo59.yt.core.model.SourceKind.PROGRESSIVE, "file:///saved.mp4")
+        queue.rememberCurrent(video("a"), local)
+        queue.add(video("c"), "b")
+        queue.add(video("a"), "b")
+        assertSame(local, queue.previous(video("b"))?.local)
+        assertEquals(listOf("b", "c"), queue.items.map { it.id })
+        assertFalse(queue.hasPrevious)
+        queue.rememberCurrent(video("d"), null)
+        queue.replace(listOf(video("new")))
+        assertNull(queue.previous(video("new")))
+    }
+
     @Test fun boundedQueueAndExplicitClear() {
         val queue = PlaybackQueue()
         queue.replace((1..600).map { video(it.toString()) })

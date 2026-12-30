@@ -20,7 +20,7 @@ data class CommentsUiState(
     val error: String? = null
 )
 
-/** One cancellable comments session per open sheet. No effects on the player or feed. */
+/** Share at most one root page with the inline preview, never persist comments or page tokens. */
 class CommentsViewModel(private val provider: CommentsProvider, private val diagnostics: DiagnosticStore) : ViewModel() {
     private val mutable = MutableStateFlow(CommentsUiState())
     val state = mutable.asStateFlow()
@@ -29,8 +29,31 @@ class CommentsViewModel(private val provider: CommentsProvider, private val diag
     private var failedToken: String? = null
     private var expired = false
 
+    private var previewOnly = false
+    private val mutablePreview = MutableStateFlow<CommentsUiState?>(null)
+    val preview = mutablePreview.asStateFlow()
+
+    fun previewIfIdle(videoId: String) {
+        if (mutable.value.videoId != null || mutablePreview.value?.videoId == videoId) return
+        previewOnly = true
+        mutable.value = CommentsUiState(videoId = videoId)
+        load(null)
+    }
+
+    fun cancelPreview() {
+        if (previewOnly) close()
+    }
+
     fun open(videoId: String) {
+        if (previewOnly && mutable.value.videoId == videoId && mutable.value.error == null) {
+            previewOnly = false
+            return
+        }
         close()
+        mutablePreview.value?.takeIf { it.videoId == videoId }?.let {
+            mutable.value = it
+            return
+        }
         mutable.value = CommentsUiState(videoId = videoId)
         load(null)
     }
@@ -62,11 +85,13 @@ class CommentsViewModel(private val provider: CommentsProvider, private val diag
         if (mutable.value.loading) return
         if (expired) {
             val videoId = mutable.value.videoId ?: return
+            mutablePreview.value = null
             open(videoId)
         } else load(failedToken)
     }
 
     fun close() {
+        previewOnly = false
         job?.cancel()
         job = null
         root = null
@@ -87,6 +112,7 @@ class CommentsViewModel(private val provider: CommentsProvider, private val diag
                 val items = (before.items + page.items).distinctBy { it.id }.take(500)
                 mutable.value = before.copy(items = items, loading = false, disabled = page.disabled,
                     next = page.continuation?.takeIf { it != token && items.size < 500 }, error = null)
+                if (before.parent == null && token == null) mutablePreview.value = mutable.value
                 failedToken = null
                 expired = false
             } catch (cancel: CancellationException) { throw cancel }

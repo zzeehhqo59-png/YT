@@ -20,7 +20,15 @@ object DiagnosticReport {
             e.reason?.let { append(" | reason="); append(it.name) }
             e.durationMillis?.let { append(" | elapsed_ms="); append(it) }
             e.byteCount?.let { append(" | bytes="); append(it) }
-            e.itemCount?.let { append(" | items="); append(it) }
+            e.itemCount?.let {
+                append(when (e.operation) {
+                    Operation.PLAY_DROPPED_FRAMES -> " | dropped_frames="
+                    Operation.PLAY_AUTO_STEP_DOWN -> " | height_px="
+                    Operation.PLAY_REBUFFER -> " | stalls="
+                    else -> " | items="
+                })
+                append(it)
+            }
             append(" | trace="); appendLine(e.traceId)
         }
     }.trimEnd()
