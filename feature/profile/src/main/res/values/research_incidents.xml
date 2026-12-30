@@ -1,0 +1,9 @@
+<resources>
+    <string name="research_incidents">App exits (%1$d)</string>
+    <string name="research_incident_note">On restart, Research checks for recent crashes and system exits. System history may be incomplete. Only technical details are kept locally for up to 7 days.</string>
+    <string name="research_only">Preview app exits only</string>
+    <string name="research_crash">Unhandled app error</string>
+    <string name="research_anr">App stopped responding</string>
+    <string name="research_native">Native crash</string>
+    <string name="research_memory">System ended the app due to low memory</string>
+</resources>

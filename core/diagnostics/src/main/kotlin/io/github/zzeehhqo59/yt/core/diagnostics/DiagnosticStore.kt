@@ -26,11 +26,12 @@ enum class ErrorCode(val id: String) {
     PREFETCH("YT-PRE-001"),
     TIMING("YT-PERF-001"),
     DOWNLOAD("YT-DL-001"),
+    INCIDENT("YT-CRASH-001"),
     OBSERVATION("YT-OBS-001")
 }
 
 // Only allow predefined operations. Never log request URLs, tokens or user content.
-enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, HOME_FEED, CHANNEL_DETAILS, CHANNEL_UPLOADS, VIDEO_DETAILS, RESOLVE_STREAM, REFRESH_STREAM, PLAY, LOAD_HISTORY, LOCAL_LIBRARY, FEED_CACHE, READ_PLAYBACK_SETTINGS, WRITE_PLAYBACK_SETTINGS, SUBSCRIPTION_FEED, RECOMMENDATION_READ, RECOMMENDATION_WRITE, RECOMMENDATION_FEED, SHORTS_FEED, SHORTS_PREFETCH, COMMENTS, DOWNLOAD_RESOLVE, DOWNLOAD_TRANSFER, DOWNLOAD_ARCHIVE, DOWNLOAD_FINALIZE, PLAY_READY, SHORTS_SEARCH, SHORTS_CHANNEL, HOME_RELATED, HOME_SUBSCRIPTION, HOME_TOPIC, PLAY_REBUFFER, PLAY_DROPPED_FRAMES, PLAY_AUTO_STEP_DOWN }
+enum class Operation { READ_THEME, WRITE_THEME, SEARCH, SEARCH_MORE, HOME_FEED, CHANNEL_DETAILS, CHANNEL_UPLOADS, VIDEO_DETAILS, RESOLVE_STREAM, REFRESH_STREAM, PLAY, LOAD_HISTORY, LOCAL_LIBRARY, FEED_CACHE, READ_PLAYBACK_SETTINGS, WRITE_PLAYBACK_SETTINGS, SUBSCRIPTION_FEED, RECOMMENDATION_READ, RECOMMENDATION_WRITE, RECOMMENDATION_FEED, SHORTS_FEED, SHORTS_PREFETCH, COMMENTS, DOWNLOAD_RESOLVE, DOWNLOAD_TRANSFER, DOWNLOAD_ARCHIVE, DOWNLOAD_FINALIZE, PLAY_READY, SHORTS_SEARCH, SHORTS_CHANNEL, HOME_RELATED, HOME_SUBSCRIPTION, HOME_TOPIC, PLAY_REBUFFER, PLAY_DROPPED_FRAMES, PLAY_AUTO_STEP_DOWN, APP_CRASH, NATIVE_CRASH, APP_ANR, LOW_MEMORY_EXIT }
 
 enum class DiagnosticOutcome { ERROR, SUCCESS, EMPTY, RETRY, CANCELLED, OBSERVED }
 enum class DiagnosticReason { NETWORK, RATE_LIMITED, EXPIRED_PAGE, PROVIDER, UNSUPPORTED, NO_SPACE, WAITING_WIFI, FOREGROUND, IO, ARCHIVE_UNAVAILABLE, UNKNOWN }
@@ -47,7 +48,8 @@ data class DiagnosticEvent(
     val reason: DiagnosticReason? = null,
     val itemCount: Int? = null,
     val build: String = "unknown",
-    val androidApi: Int? = null
+    val androidApi: Int? = null,
+    val incident: Incident? = null
 )
 
 /** Bounded local research records. Persisted snapshots contain only typed fields, never raw exception text. */
@@ -66,12 +68,17 @@ class DiagnosticStore(private val capacity: Int = 100, private val build: String
 
     private fun retained(rows: List<DiagnosticEvent>): List<DiagnosticEvent> {
         val now = clock()
-        return rows.filter { it.timestampMillis in (now - 7L * 86_400_000L)..now }
-            .distinctBy { it.traceId }.sortedByDescending { it.timestampMillis }.take(capacity)
+        val recent = rows.filter { it.timestampMillis in (now - 7L * 86_400_000L)..now }
+            .distinctBy { it.traceId }.sortedByDescending { it.timestampMillis }
+        // A busy Shorts session must not evict the last crash before the user opens Research.
+        val reserved = recent.filter { it.code == ErrorCode.INCIDENT }.take(minOf(5, capacity / 10))
+        return (reserved + recent).distinctBy { it.traceId }.take(capacity).sortedByDescending { it.timestampMillis }
     }
 
     /** Call once per process. Loading, coalescing and atomic writes run off the UI thread. */
-    fun attach(scope: CoroutineScope, disk: DiagnosticDisk) {
+    fun attach(scope: CoroutineScope, disk: DiagnosticDisk,
+               recover: () -> List<DiagnosticEvent> = { emptyList() },
+               acknowledge: () -> Unit = {}) {
         synchronized(lock) {
             if (attached) return
             attached = true
@@ -79,13 +86,15 @@ class DiagnosticStore(private val capacity: Int = 100, private val build: String
         }
         scope.launch(Dispatchers.IO) {
             val startingClear = synchronized(lock) { clearGeneration }
+            val pending = runCatching { recover() }.getOrDefault(emptyList())
+            var needsAck = true
             val restored = try { disk.read() } catch (_: Exception) { null }
             // Preserve an unreadable snapshot until the user explicitly clears it.
             // Reports remain copyable in memory and storage status is visible.
             val unreadable = restored == null
             synchronized(lock) {
                 if (startingClear == 0L && clearGeneration == startingClear)
-                    mutableEvents.value = retained(mutableEvents.value + restored.orEmpty())
+                    mutableEvents.value = retained(mutableEvents.value + pending + restored.orEmpty())
                 generation++
                 mutableStorage.value = DiagnosticStorage.PENDING
                 changes.trySend(Unit)
@@ -97,6 +106,10 @@ class DiagnosticStore(private val capacity: Int = 100, private val build: String
                     Triple(generation, rows, !unreadable || clearGeneration > 0)
                 }
                 val saved = canWrite && try { disk.write(snapshot); true } catch (_: Exception) { false }
+                if (saved && needsAck) {
+                    needsAck = false
+                    runCatching { acknowledge() }
+                }
                 synchronized(lock) {
                     if (generation == version) mutableStorage.value = if (saved) DiagnosticStorage.SAVED else DiagnosticStorage.UNAVAILABLE
                 }

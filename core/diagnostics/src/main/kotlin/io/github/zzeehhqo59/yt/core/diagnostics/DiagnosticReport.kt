@@ -17,6 +17,7 @@ object DiagnosticReport {
             append(Instant.ofEpochMilli(e.timestampMillis)); append(" | "); append(e.build)
             e.androidApi?.let { append(" | API "); append(it) }
             append(" | "); append(e.outcome.name); append(" | "); append(e.code.id); append(" | "); append(e.operation.name)
+            e.incident?.let { append(" | "); append(it.summary()) }
             e.reason?.let { append(" | reason="); append(it.name) }
             e.durationMillis?.let { append(" | elapsed_ms="); append(it) }
             e.byteCount?.let { append(" | bytes="); append(it) }
@@ -37,12 +38,12 @@ object DiagnosticReport {
         event.code.name, event.operation.name, event.traceId, event.timestampMillis,
         event.durationMillis ?: "", event.byteCount ?: "", event.outcome.name, event.reason?.name ?: "",
         event.itemCount ?: "", event.build, event.androidApi ?: ""
-    ).joinToString("\t")
+    ).joinToString("\t") + (event.incident?.let { "\t" + it.encode() } ?: "")
 
     internal fun decode(line: String): DiagnosticEvent? = runCatching {
         require(line.length <= 512)
         val p = line.split('\t')
-        require(p.size == 11 && validBuild(p[9]))
+        require(p.size in 11..12 && validBuild(p[9]))
         val trace = UUID.fromString(p[2]).toString()
         require(trace == p[2])
         fun number(i: Int): Long? = p[i].takeIf { it.isNotEmpty() }?.toLong()?.also { require(it >= 0) }
@@ -50,6 +51,6 @@ object DiagnosticReport {
             requireNotNull(number(3)), number(4), number(5), DiagnosticOutcome.valueOf(p[6]),
             p[7].takeIf { it.isNotEmpty() }?.let(DiagnosticReason::valueOf),
             number(8)?.also { require(it <= Int.MAX_VALUE) }?.toInt(), p[9],
-            number(10)?.also { require(it in 1..1000) }?.toInt())
+            number(10)?.also { require(it in 1..1000) }?.toInt(), p.getOrNull(11)?.let { Incident.decode(it) })
     }.getOrNull()
 }
